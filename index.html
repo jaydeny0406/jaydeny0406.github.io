@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Periodic Table</title>
+<meta name="description" content="Type an age from 1 to 118 and watch that element’s nucleus assemble. An interactive introduction to Oliver Sacks’s essay “My Periodic Table.”">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='12' cy='13' r='8' fill='%23ff8a5c'/%3E%3Ccircle cx='20' cy='19' r='8' fill='%23a9c3e2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: one night sky. The nucleus forms above the entry box, then rises while an element card slides up from below. */
+  :root {
+    color-scheme: dark;
+    --sky: #060a14;
+    --haze: #142445;
+    --ink: #ece7dc;
+    --ink-dim: #a3abbd;
+    --ink-faint: #7d869a;
+    --proton: #ff8a5c;
+    --neutron: #a9c3e2;
+    --proton-line: rgba(255, 138, 92, 0.55);
+    --proton-wash: rgba(255, 138, 92, 0.12);
+    --line: rgba(169, 195, 226, 0.18);
+    --line-strong: rgba(169, 195, 226, 0.34);
+    --field: rgba(169, 195, 226, 0.05);
+    --card: rgba(11, 17, 31, 0.84);
+    --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: radial-gradient(120% 75% at 50% 115%, var(--haze) 0%, transparent 62%), var(--sky);
+    color: var(--ink);
+    font-family: var(--font-display);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* ---- Opening title ---- */
+  .title {
+    position: fixed; left: 0; right: 0; top: 30%;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    text-align: center;
+    transform: translateY(-50%);
+    pointer-events: none;
+    transition: opacity 1.6s var(--ease-soft), transform 2s var(--ease-soft);
+  }
+  .title.is-gone { opacity: 0; transform: translateY(calc(-50% - 18px)); }
+  .eyebrow {
+    margin: 0 0 1rem;
+    font: 500 0.8rem/1 var(--font-mono);
+    letter-spacing: 0.24em; text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  h1 {
+    margin: 0;
+    font-weight: 300; font-style: italic;
+    font-size: clamp(2.6rem, 7.5vw, 5.6rem); line-height: 1;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  /* ---- Number entry ---- */
+  .entry {
+    position: fixed; left: 50%; top: 64%;
+    width: min(30rem, calc(100% - 32px));
+    transform: translate(-50%, -50%);
+    display: grid; justify-items: center; gap: 0.75rem;
+    text-align: center;
+    transition: opacity 1.4s var(--ease-soft), transform 1.8s var(--ease-soft);
+  }
+  .entry.is-gone { opacity: 0; transform: translate(-50%, calc(-50% + 28px)); pointer-events: none; }
+  .entry label { font-style: italic; font-size: clamp(1.05rem, 1.6vw, 1.3rem); color: var(--ink-dim); }
+  #age {
+    box-sizing: content-box;
+    width: 3.6ch;
+    padding: 0.18em 0.35em;
+    font: 400 clamp(2.4rem, 5vw, 3.4rem)/1.1 var(--font-mono);
+    text-align: center;
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    caret-color: var(--proton);
+    outline: none;
+    transition: border-color 0.8s var(--ease-soft), box-shadow 0.8s var(--ease-soft);
+  }
+  #age::placeholder { color: var(--ink-faint); }
+  #age:focus { border-color: var(--proton-line); box-shadow: 0 0 0 4px var(--proton-wash), 0 0 48px var(--proton-wash); }
+  #age.is-shaking { animation: nudge 0.5s var(--ease-soft); }
+  @keyframes nudge {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+  .hint, .count {
+    margin: 0; min-height: 1.4em;
+    font: 400 0.8rem/1.4 var(--font-mono);
+    letter-spacing: 0.06em;
+    color: var(--ink-dim);
+  }
+  .hint.is-error { color: var(--proton); }
+  .count b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .p { color: var(--proton); }
+  .n { color: var(--neutron); }
+
+  /* ---- Element card ---- */
+  .card {
+    position: fixed; left: 50%; bottom: 0;
+    width: min(72rem, 100%);
+    max-height: 60%;
+    overflow-y: auto;
+    padding-top: clamp(1.2rem, 2.6vw, 2rem);
+    padding-bottom: calc(clamp(1rem, 2vw, 1.6rem) + env(safe-area-inset-bottom, 0px));
+    padding-left: max(clamp(1.1rem, 3vw, 2.4rem), env(safe-area-inset-left, 0px));
+    padding-right: max(clamp(1.1rem, 3vw, 2.4rem), env(safe-area-inset-right, 0px));
+    display: grid; gap: 1.1rem;
+    background: var(--card);
+    border: 1px solid var(--line); border-bottom: 0;
+    border-radius: 20px 20px 0 0;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    transform: translate(-50%, 104%);
+    transition: transform 1.3s cubic-bezier(0.55, 0, 0.45, 1);
+  }
+  .card.is-up { transform: translate(-50%, 0); transition: transform 2.4s var(--ease-soft); }
+
+  /* Card contents drift in one after another once the card is up. */
+  .reveal { opacity: 0; transform: translateY(14px); transition: opacity 0.5s ease, transform 0.5s ease; }
+  .card.is-up .reveal {
+    opacity: 1; transform: none;
+    transition: opacity 1.2s var(--ease-soft), transform 1.6s var(--ease-soft);
+    transition-delay: calc(0.7s + var(--i, 0) * 0.22s);
+  }
+
+  .card-head { display: flex; gap: 1.2rem; align-items: center; }
+  .card-head > div { min-width: 0; }
+  .tile {
+    flex: none;
+    width: 5.4rem; aspect-ratio: 1; max-width: 100%;
+    padding: 0.4rem 0.5rem;
+    display: grid; grid-template-rows: auto 1fr auto;
+    font-family: var(--font-mono);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--field);
+  }
+  .tile-z { font-size: 0.8rem; color: var(--ink-dim); }
+  .tile-sym { font: 400 2.3rem/1 var(--font-display); place-self: center; }
+  .tile-a { font-size: 0.72rem; color: var(--ink-dim); justify-self: end; }
+  h2 { margin: 0 0 0.35rem; font-weight: 400; font-size: clamp(1.9rem, min(3.6vw, 4.6vh), 2.8rem); line-height: 1.05; text-wrap: balance; }
+  .nuclide { margin: 0; font: 400 0.9rem/1.4 var(--font-mono); color: var(--ink-dim); }
+  .age-line { margin: 0.4rem 0 0; font-style: italic; font-size: clamp(1.1rem, 1.8vw, 1.35rem); line-height: 1.45; }
+
+  .notes { display: grid; gap: 1.1rem 2rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  .notes > div { min-width: 0; }
+  .notes h3 {
+    margin: 0 0 0.5rem;
+    font: 500 0.72rem/1 var(--font-mono);
+    letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .notes p { margin: 0; font-size: clamp(0.95rem, min(1.45vw, 2.4vh), 1.15rem); line-height: 1.55; max-width: 72ch; }
+  .notes .cite { margin-top: 0.55rem; font: 400 0.74rem/1.45 var(--font-mono); color: var(--ink-faint); }
+
+  .card-foot { display: flex; flex-wrap: wrap; gap: 0.8rem 1.2rem; align-items: center; justify-content: space-between; }
+  .legend { display: flex; gap: 1rem; align-items: center; font: 400 0.8rem/1 var(--font-mono); color: var(--ink-dim); }
+  .dot { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem; border-radius: 50%; vertical-align: -1px; }
+  .dot.p { background: var(--proton); }
+  .dot.n { background: var(--neutron); }
+  #again {
+    padding: 0.7rem 1.1rem;
+    font: 500 0.85rem/1 var(--font-mono);
+    letter-spacing: 0.06em;
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.4s ease, background-color 0.4s ease;
+  }
+  #again:hover { border-color: var(--proton-line); background-color: var(--proton-wash); }
+  #again:focus-visible { outline: 2px solid var(--proton); outline-offset: 3px; }
+
+  /* On wide screens the legend and button sit beside the element's name, so the card stays short. */
+  @media (min-width: 60rem) {
+    .card { grid-template-columns: 1fr auto; }
+    .card-foot { grid-row: 1; grid-column: 2; align-self: start; }
+    .notes { grid-column: 1 / -1; }
+  }
+
+  /* With reduced motion, the card fades instead of sliding. The script also calms the nucleus. */
+  @media (prefers-reduced-motion: reduce) {
+    .card, .card.is-up { transform: translate(-50%, 0); opacity: 0; transition: opacity 0.8s ease; }
+    .card.is-up { opacity: 1; }
+    .reveal, .card.is-up .reveal { transform: none; transition-delay: 0s; }
+    .title.is-gone { transform: translateY(-50%); }
+    .entry.is-gone { transform: translate(-50%, -50%); }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<header class="title" id="title">
+  <p class="eyebrow">Oliver Sacks · 2015</p>
+  <h1>My Periodic Table</h1>
+</header>
+
+<form class="entry" id="entry" autocomplete="off" novalidate>
+  <label for="age">Enter an age from 1 to 118</label>
+  <input id="age" name="age" type="text" inputmode="numeric" enterkeyhint="go" maxlength="3" placeholder="82" aria-describedby="hint">
+  <p class="hint" id="hint" aria-live="polite">Press Enter</p>
+  <p class="count" id="count" hidden></p>
+</form>
+
+<section class="card" id="card" aria-live="polite" inert>
+  <div class="card-head reveal" style="--i: 0">
+    <div class="tile" aria-hidden="true">
+      <span class="tile-z" id="tile-z"></span>
+      <span class="tile-sym" id="tile-sym"></span>
+      <span class="tile-a" id="tile-a"></span>
+    </div>
+    <div>
+      <h2 id="el-name"></h2>
+      <p class="nuclide" id="nuclide"></p>
+      <p class="age-line reveal" id="age-line" style="--i: 1"></p>
+    </div>
+  </div>
+  <div class="notes reveal" style="--i: 2">
+    <div id="essay">
+      <h3>In the essays</h3>
+      <p id="essay-text"></p>
+      <p class="cite" id="essay-cite"></p>
+    </div>
+    <div>
+      <h3 id="about-title">Sacks and this element</h3>
+      <p id="about-text"></p>
+      <p class="cite" id="about-cite"></p>
+    </div>
+  </div>
+  <div class="card-foot reveal" style="--i: 3">
+    <span class="legend"><span><i class="dot p"></i>proton</span><span><i class="dot n"></i>neutron</span></span>
+    <button type="button" id="again">Try another age</button>
+  </div>
+</section>
+
+<script>
+/* =====================================================================
+   1. ELEMENT DATA
+   One row per element, in order of atomic number:
+   [symbol, name, mass number of the isotope we build,
+    how the element connects to Sacks (3 sentences at most), source]
+   The isotope is the most common one in nature. Elements with no stable
+   form use their most common or longest-lived isotope.
+   ===================================================================== */
+const ELEMENTS = [
+  ["H", "Hydrogen", 1, "As a boy, Sacks made hydrogen by lowering zinc into sulfuric acid, then breathed some in and heard his voice turn squeaky for a few seconds. He explains William Prout’s 1815 idea that hydrogen is the building block of all the other elements, and George Gamow’s book The Birth and Death of the Sun taught him that the Sun shines by fusing hydrogen into helium.", "Uncle Tungsten (2001), “A Chemical Language” and “Brilliant Light”"],
+  ["He", "Helium", 4, "Sacks tells how a mysterious yellow line in the Sun’s spectrum, first seen during the eclipse of 1868, led the astronomer Norman Lockyer to name a new element for the Sun: helium. Young Sacks read Lockyer’s 1873 book on the spectroscope. Helium was detected in the Sun 27 years before anyone found it on Earth.", "Uncle Tungsten (2001), “A Pocket Spectroscope”"],
+  ["Li", "Lithium", 7, "At the Science Museum’s giant periodic table, young Sacks was struck by lithium, so light that it floated on the oil protecting it. Decades later, as a doctor, he called lithium invaluable for many patients because it can ease both mania and depression, though it failed to help the teenager whose breakdown he discusses in “A Summer of Madness.”", "Uncle Tungsten (2001), “Mendeleev’s Garden”; Everything in Its Place (2019), “A Summer of Madness”"],
+  ["Be", "Beryllium", 9, "Sacks describes how chemists argued over beryllium’s atomic weight until Mendeleev corrected it so that the element fit his periodic table. Visiting his element-collecting friends Jim and Jenny Marshall in Texas in 2000, he tossed a piece of beryllium from hand to hand, delighted by how light it was.", "Uncle Tungsten (2001), “Mendeleev’s Garden”; Jim and Jenny Marshall, The Hexagon"],
+  ["B", "Boron", 11, "Sacks recounts how Humphry Davy used potassium, the metal he had just discovered, to pull boron out of boric acid. At the Science Museum’s giant periodic table, young Sacks saw boron displayed as a plain brownish powder.", "Uncle Tungsten (2001); Everything in Its Place (2019), “Humphry Davy: Poet of Chemistry”"],
+  ["C", "Carbon", 12, "Sacks’s mother showed him the diamond in her engagement ring and explained that it was carbon, the same element as the coal in their fireplaces. Uncle Dave admired Edison but disliked his carbon light-bulb filaments and preferred metal ones like tungsten. Sacks also retells how Humphry Davy burned a diamond to prove that diamond and charcoal are the same element.", "Uncle Tungsten (2001); Everything in Its Place (2019), “Humphry Davy: Poet of Chemistry”"],
+  ["N", "Nitrogen", 14, "As a boy, Sacks made nitrogen triiodide, an explosive so touchy that once dry it goes off at the slightest touch. He tells how Humphry Davy inhaled nitrous oxide, or laughing gas, and suggested it might ease the pain of surgery. In an essay on Darwin, Sacks notes that insect-eating plants get their nitrogen from their prey instead of the soil.", "Uncle Tungsten (2001); The River of Consciousness (2017), “Darwin and the Meaning of Flowers”"],
+  ["O", "Oxygen", 16, "Sacks recounts the race to understand oxygen: Scheele’s “fire air,” Priestley’s “dephlogisticated air,” and Lavoisier’s new theory of burning. In his essay “Scotoma,” he argues that John Mayow came close to discovering oxygen a century earlier, in the 1670s, but was ignored. In 2003 Sacks laid a wreath on the grave of Scheele, his boyhood hero, in Köping, Sweden.", "Uncle Tungsten (2001), “A Chemical Language”; The River of Consciousness (2017), “Scotoma”; Jim and Jenny Marshall, The Hexagon"],
+  ["F", "Fluorine", 19, "Young Sacks read about the “fluorine martyrs,” chemists poisoned or killed trying to isolate the element before Henri Moissan finally succeeded in 1886, and he wanted to make fluorine himself until his parents forbade it. Uncle Dave used hydrofluoric acid, a fluorine compound, to frost light bulbs at his factory. Years later, his friends Jim and Jenny Marshall dedicated to him their specimen of stinkspat, a rare fluorite that holds tiny pockets of pure fluorine gas.", "Uncle Tungsten (2001); Jim and Jenny Marshall, The Hexagon"],
+  ["Ne", "Neon", 20, "Young Sacks aimed his pocket spectroscope at red neon signs and other glowing gas tubes to see the bright lines that identify each element. Even as an adult, he recalls in On the Move, he walked city streets with a tiny spectroscope, picking out neon’s red lines. Neon’s name is simply Greek for “new.”", "Uncle Tungsten (2001), “A Pocket Spectroscope” and “Cold Fire”; On the Move (2015)"],
+  ["Na", "Sodium", 23, "As schoolboys, Sacks and his friends Eric Korn and Jonathan Miller threw a lump of sodium into the Highgate Ponds on Hampstead Heath, where it burst into flame on the water. He learned that a yellow line in sunlight matches the yellow glow of burning sodium, proof that the Sun contains sodium. In 2015, a dangerous drop in the sodium in his blood contributed to a delirium he described in one of his last essays.", "Uncle Tungsten (2001); The River of Consciousness (2017), “A General Feeling of Disorder”"],
+  ["Mg", "Magnesium", 24, "Young Sacks found that lit magnesium ribbon keeps burning even under water, which reminded him of the incendiary bombs of the war. On Guam, studying a mysterious neurological disease for The Island of the Colorblind, he weighed the theory that the island’s soil and water held too little calcium and magnesium.", "Uncle Tungsten (2001), “The Land of Stibnite”; The Island of the Colorblind (1997)"],
+  ["Al", "Aluminum", 27, "Uncle Dave showed young Oliver how hungry aluminum is for oxygen: smeared with mercury, it grew a white fuzz of oxide until it was eaten away. Sacks vividly remembered a thermite bomb, a fierce mix of aluminum and iron oxide, burning behind his house during the Blitz, though his brother later told him he had not been there to see it. On Guam, he weighed the theory that too much aluminum caused the island’s mysterious neurological disease.", "Uncle Tungsten (2001), “An Ideal Metal”; The River of Consciousness (2017), “The Fallibility of Memory”; The Island of the Colorblind (1997)"],
+  ["Si", "Silicon", 28, "Young Sacks learned that heating magnesium with ordinary sand frees silicon, an experiment he warns can turn dangerous with a little carelessness. He notes that Henri Moissan’s supposed artificial diamonds were probably silicon carbide, now called moissanite, and that Humphry Davy tried and failed to isolate silicon before Jöns Jacob Berzelius succeeded in 1824.", "Uncle Tungsten (2001)"],
+  ["P", "Phosphorus", 31, "In the chapter “Cold Fire,” Sacks describes his fascination with phosphorus, which glows in the dark on its own, and how he turned white phosphorus into the safer red form. His Uncle Abe told him about “phossy jaw,” a disease that rotted the jawbones of match-factory workers until white phosphorus matches were banned in the early 1900s.", "Uncle Tungsten (2001), “Cold Fire”"],
+  ["S", "Sulfur", 32, "Young Sacks nicknamed sulfur and its smelly cousins, selenium and tellurium, the “stinkogens,” after the rotten-egg gas he first smelled in Uncle Dave’s lab. Following Griffin’s Chemical Recreations, a 19th-century book of experiments, he bleached a red rose over burning sulfur. Decades later, his longtime editor Kate Edgar found him melting sulfur in a microwave oven, where it caught fire.", "Uncle Tungsten (2001); Moment magazine (2008)"],
+  ["Cl", "Chlorine", 35, "Young Sacks borrowed his mother’s bleaching powder when an experiment called for chlorine water, and he describes sodium bursting into flame in a jar of chlorine gas. He recounts how Humphry Davy proved chlorine was an element and named it for its greenish-yellow color. Looking back, he wrote that at 12 he had been most deeply in love with chlorine, sodium, potassium, and bromine.", "Uncle Tungsten (2001); Everything in Its Place (2019), “Humphry Davy: Poet of Chemistry”"],
+  ["Ar", "Argon", 40, "Sacks explains how Irving Langmuir improved the light bulb by coiling its tungsten filament and filling the bulb with argon, a gas that will not react with the hot metal, and Uncle Dave’s factory filled its bulbs with argon too. Decades later, at a party where every guest came dressed as an element, there was one man Sacks could remember only as argon.", "Uncle Tungsten (2001), “Light for the Masses”; Web of Stories interview (2011)"],
+  ["K", "Potassium", 39, "Sacks retells how Humphry Davy passed an electric current through potash in 1807 and saw tiny globules of a new metal, potassium, burst into flame, sending Davy dancing around his lab with joy. In a late essay on the minds of plants and worms, Sacks called sodium and potassium the ions that let animal nerves send fast signals. He also explains that thallium is so poisonous because the body mistakes it for potassium.", "Uncle Tungsten (2001); The River of Consciousness (2017)"],
+  ["Ca", "Calcium", 40, "Uncle Dave showed young Oliver how shiny calcium metal dulls to chalky lime, and Sacks explains that heated lime once gave theaters their brilliant “limelight.” Uncle Dave’s favorite fluorescent mineral was scheelite, a calcium tungstate. In the revised edition of Migraine, his first book, Sacks noted calcium-channel blockers as a newer treatment for migraine.", "Uncle Tungsten (2001); Migraine (revised edition)"],
+  ["Sc", "Scandium", 45, "Scandium was one of the three elements Mendeleev predicted, and Sacks describes how its discovery within a decade helped prove the periodic table right. In a footnote to Uncle Tungsten, he confesses to dreams of eating scandium hamburgers. When he visited the element collector Theodore Gray in 2002, his hosts served him a joke “scandium hamburger,” complete with titanium onions.", "Uncle Tungsten (2001), “Mendeleev’s Garden”; Theodore Gray, “A Visit from Oliver Sacks” (2002)"],
+  ["Ti", "Titanium", 48, "Sacks explains that a trace of titanium turns colorless corundum into blue sapphire. In Oaxaca Journal, his diary of a fern-hunting trip to Mexico, he recalls how the Cornish clergyman William Gregor discovered titanium in a black sand.", "Uncle Tungsten (2001); Oaxaca Journal (2002)"],
+  ["V", "Vanadium", 51, "Sacks describes vanadium’s many colors, lilac, green, blue, and yellow, and notes that Andrés Manuel del Río, who first found it in Mexico, called it panchromium, “all colors.” As a teenager at a marine biology station in Scotland, he collected a bushel of sea squirts, whose blood is rich in vanadium, planning to farm them for the metal. In a 2011 interview he said that elements comforted him because they never change: 74 is always tungsten, and 23 is always vanadium.", "Uncle Tungsten (2001); Everything in Its Place (2019), “First Love”; Web of Stories interview (2011)"],
+  ["Cr", "Chromium", 52, "Sacks explains that a trace of chromium is what turns colorless corundum into red ruby, and chromium’s name comes from the Greek word for color. As a boy he grew a “chemical garden,” dropping crystals of chromium, copper, iron, and manganese salts into water glass and watching colorful growths sprout from them.", "Uncle Tungsten (2001), “Chemical Recreations”"],
+  ["Mn", "Manganese", 55, "In the prologue to Awakenings, Sacks lists manganese poisoning among the rare causes of parkinsonism, the stiffness and frozen movement he spent years treating. In The Island of the Colorblind he mentions manganese miners in Chile who developed parkinsonian symptoms. He also notes that Mendeleev predicted two heavier cousins of manganese, later named technetium and rhenium, but did not live to see them found.", "Awakenings (1973); The Island of the Colorblind (1997); Uncle Tungsten (2001)"],
+  ["Fe", "Iron", 56, "As a boy, Sacks never tired of sprinkling iron filings on paper over a magnet and watching them trace its invisible lines of force. As a young doctor at UCLA, he studied a patient whose brain held rusty iron deposits, a sign of a rare disorder called Hallervorden–Spatz disease, and he co-wrote a 1966 paper on the disease.", "Uncle Tungsten (2001), “Lines of Force”; On the Move (2015)"],
+  ["Co", "Cobalt", 59, "Sacks explains that cobalt’s name comes from kobold, a goblin that Saxon miners blamed for treacherous ores. Cobalt sits at the heart of vitamin B12, and in “Tea and Toast” Sacks tells of an elderly woman whose dementia lifted after he gave her B12 injections.", "Uncle Tungsten (2001); Everything in Its Place (2019), “Tea and Toast”"],
+  ["Ni", "Nickel", 58, "Like cobalt, Sacks explains, nickel takes its name from miners’ superstition: the word meant a kind of devil. For his 70th birthday in 2003, the element collector Theodore Gray gave him a candy dish made of aluminum, copper, and nickel, because their atomic numbers add up to 70: 13 + 29 + 28.", "Uncle Tungsten (2001); Theodore Gray, periodictable.com"],
+  ["Cu", "Copper", 63, "As a boy, Sacks learned from his mother that copper and zinc together make brass, and he made batteries by pushing copper and zinc into potatoes and lemons. After the drug-induced vision of pure indigo he describes in Hallucinations, he went looking for the color in azurite, a deep-blue copper mineral, and was disappointed.", "Uncle Tungsten (2001), “Lines of Force”; Hallucinations (2012); Fresh Air, NPR (2012)"],
+  ["Zn", "Zinc", 64, "Young Sacks noticed that zinc, like tin, gives a faint “cry” when bent, a trick his mother showed him, and he tried, without success, to grow a “zinc tree.” In his essay on Humphry Davy, he recounts how Davy proposed protecting the copper hulls of navy ships with plates of zinc or iron.", "Uncle Tungsten (2001); Everything in Its Place (2019), “Humphry Davy: Poet of Chemistry”"],
+  ["Ga", "Gallium", 69, "As a boy, Sacks loved gallium because it melted in his hand, and he delighted in the old trick of a gallium teaspoon that dissolves as you stir your tea. He marveled that Mendeleev, who predicted the element as eka-aluminum, understood gallium better than the chemist who actually found it.", "Uncle Tungsten (2001), “Mendeleev’s Garden”"],
+  ["Ge", "Germanium", 74, "Germanium was one of three elements Mendeleev predicted, with gallium and scandium, and Sacks describes how their discovery confirmed the periodic table. In 2004 he used germanium to argue that no element is useless: an obscure curiosity in the 1880s, it became the heart of the first transistors.", "Uncle Tungsten (2001); “Greetings From the Island of Stability” (2004)"],
+  ["As", "Arsenic", 75, "Sacks relished the musical names of two arsenic minerals, orpiment and realgar. On a fern-hunting trip to Mexico in 2000, he and a fellow fern lover greeted each other with a three-part call of arsenic minerals: orpiment, realgar, mispickel.", "Uncle Tungsten (2001); Oaxaca Journal (2002)"],
+  ["Se", "Selenium", 80, "In his home lab, young Sacks made hydrogen selenide, which smelled far worse than the rotten-egg gas he already knew. He realized that sulfur, selenium, and tellurium form one chemical family, and he pictured a hell with lakes of boiling selenium and tellurium. Selenium is named for the Moon, as the lighter partner of tellurium, named for Earth.", "Uncle Tungsten (2001), “Stinks and Bangs”"],
+  ["Br", "Bromine", 79, "Sacks remembered bromine swirling brown in its sealed bottle in the Science Museum’s great periodic table, which displayed real samples of the elements. As a doctor he wrote about bromide sedatives, once a standard treatment for migraine, which helped bring on the novelist Evelyn Waugh’s hallucinations.", "Everything in Its Place (2019); Migraine (1970); Hallucinations (2012)"],
+  ["Kr", "Krypton", 84, "Sacks writes that the discovery of helium, neon, krypton, and xenon revealed a whole new column of the periodic table, the noble gases. In the Science Museum of his boyhood, krypton sat in a sealed glass tube beside the rest of its family.", "Uncle Tungsten (2001); Everything in Its Place (2019)"],
+  ["Rb", "Rubidium", 85, "Sacks grew up at 37 Mapesbury Road in London and named a chapter of Uncle Tungsten simply “37.” In his home lab, rubidium, element 37, proved even more violent than potassium, spluttering with a reddish-violet flame. Bunsen and Kirchhoff discovered it with the spectroscope and named it for its deep red lines.", "Uncle Tungsten (2001), “37” and “A Pocket Spectroscope”"],
+  ["Sr", "Strontium", 88, "Guy Fawkes Night fireworks showed young Sacks the red of strontium and the green of barium before he knew what they were, and he longed to visit Strontian, the Scottish village that named the element. He also explains how Döbereiner noticed that strontium’s atomic weight falls midway between calcium’s and barium’s, a clue to the periodic table.", "Uncle Tungsten (2001)"],
+  ["Y", "Yttrium", 89, "Yttrium is one of four elements named for Ytterby, the Swedish village Sacks longed to visit as a boy. He noted the red glow of yttrium compounds and enjoyed the elements with one-letter symbols: U, V, W, and Y.", "Uncle Tungsten (2001)"],
+  ["Zr", "Zirconium", 90, "Uncle Dave showed young Oliver the fiery thermite process, which can free stubborn metals such as zirconium from their ores. Sacks also describes zirconia among the earths that glow brilliantly when heated, the secret of early gas lighting, and zirconium’s near-twin, hafnium, hiding unnoticed in its ores.", "Uncle Tungsten (2001)"],
+  ["Nb", "Niobium", 93, "Sacks explains that niobium was named for Niobe, daughter of Tantalus, because it is always found with tantalum. Under its old name, columbium, it appears in an 1803 chemistry handbook young Oliver read, written by James Parkinson, the doctor Sacks would meet again in neurology as the namesake of Parkinson’s disease.", "Uncle Tungsten (2001)"],
+  ["Mo", "Molybdenum", 98, "Uncle Dave’s lamp factory used molybdenum wires to hold up the tungsten filaments, and young Oliver took bulbs apart to pull them out. Sacks credits the Swedish chemist Peter Hjelm with first isolating the metal.", "Uncle Tungsten (2001)"],
+  ["Tc", "Technetium", 99, "Technetium filled the empty eka-manganese slot in Mendeleev’s table, and Sacks tells how Ida Noddack’s claim to have found it, as masurium, could not be confirmed. Made in 1937, it was the first artificial element, named technetium to stress that people had made it.", "Uncle Tungsten (2001); “Greetings From the Island of Stability” (2004)"],
+  ["Ru", "Ruthenium", 102, "When Sacks’s eye tumor was treated with a radioactive iodine plaque sewn onto his eye, he wished it had been radioactive ruthenium instead, because he had a weakness for the platinum metals. Ruthenium-106 plaques are in fact a standard treatment for eye tumors in Europe.", "The Mind’s Eye (2010), “Persistence of Vision”"],
+  ["Rh", "Rhodium", 103, "As a boy, Sacks read an 1803 chemistry handbook listing ten newly found metals, rhodium among them. Its author was James Parkinson, whom Sacks would meet again as a neurologist, since Parkinson’s disease is named for him.", "Uncle Tungsten (2001), “Chemical Recreations”"],
+  ["Pd", "Palladium", 106, "Sacks notes that palladium and cerium were named for the newly discovered asteroids Pallas and Ceres. In his boyhood photography, he admired the fine tones of prints made with palladium and platinum.", "Uncle Tungsten (2001), “Images”"],
+  ["Ag", "Silver", 107, "Silver ran through Sacks’s boyhood photography: he worked with silver nitrate and silver chloride and read how Thomas Wedgwood and Humphry Davy made the first fleeting silver images. In his final essay, “Sabbath,” he remembers his father raising a silver cup for the Friday-night blessing.", "Uncle Tungsten (2001), “Images”; Gratitude (2015), “Sabbath”"],
+  ["Cd", "Cadmium", 114, "In the afterword to Uncle Tungsten, Sacks admits that his old chemical passion still surfaces as odd sudden cravings, such as a longing for a ball of cadmium. The old photography manuals he read as a boy described toning prints with cadmium.", "Uncle Tungsten (2001)"],
+  ["In", "Indium", 115, "Sacks writes that indium and thallium were both found with the spectroscope and named for their brilliantly colored spectral lines; indium’s is indigo. In Hallucinations he describes taking a cocktail of drugs in 1964 just to see true indigo, which appeared as a blob on his wall. The element collector Theodore Gray gave him a bar of indium, which squeals when bent.", "Uncle Tungsten (2001); Hallucinations (2012); Theodore Gray"],
+  ["Sn", "Tin", 120, "Sacks’s Uncle Mick worked in a tin mine and loved tin as much as Uncle Dave loved tungsten, so the family called him Uncle Tin; he died the year Oliver was born. His mother showed young Oliver the faint cry tin makes when it is bent. Decades later, still giving friends their birthday elements, he joked that so many had turned 50 that he had run out of tin.", "Uncle Tungsten (2001); Moment magazine (2008)"],
+  ["Sb", "Antimony", 121, "A chapter of Uncle Tungsten, “The Land of Stibnite,” is named for a huge cluster of stibnite, antimony sulfide from Japan, that young Sacks adored in a London museum. In his home lab he reacted antimony with iodine, and decades later he gave the collector Theodore Gray an antimony crystal.", "Uncle Tungsten (2001), “The Land of Stibnite”; Theodore Gray, periodictable.com"],
+  ["Te", "Tellurium", 130, "Sacks contrasts tellurium, named for the Earth, with selenium, named for the Moon, and warns that its compounds smell atrocious. He explains how Henry Moseley’s atomic numbers settled a puzzle: tellurium is heavier than iodine yet belongs before it in the table.", "Uncle Tungsten (2001)"],
+  ["I", "Iodine", 127, "When a tumor was found in Sacks’s right eye at the end of 2005, doctors sewed a plaque of radioactive iodine-125 onto the eye, as he recounts in The Mind’s Eye. As a boy he made violet clouds of iodine vapor in explosive experiments, and he notes that Humphry Davy named it from the Greek for violet.", "The Mind’s Eye (2010); Uncle Tungsten (2001)"],
+  ["Xe", "Xenon", 132, "As a boy, Sacks wanted a balloon filled with heavy xenon, and for his 65th birthday, in 1998, he finally got xenon balloons. At a party where guests dressed as elements, his friend Stephen Jay Gould came as xenon. Sacks was thrilled when Neil Bartlett made the first xenon compound in 1962, fulfilling a boyhood hunch that xenon could be coaxed into combining.", "Uncle Tungsten (2001); On the Move (2015)"],
+  ["Cs", "Cesium", 133, "In his home lab, young Sacks watched cesium form a glittering pale-gold puddle under naphtha, then explode the instant it touched water. Bunsen named the element for the beautiful blue line in its spectrum, one of the discoveries Sacks celebrates in Uncle Tungsten.", "Uncle Tungsten (2001)"],
+  ["Ba", "Barium", 138, "As a boy, Sacks watched on an uncle’s X-ray screen as a mechanic swallowed a barium meal, and he suggested a tungsten meal instead, since tungsten atoms are heavier. He also writes about the Bologna stone, barium sulfide that glows in the dark after sitting in sunlight.", "Uncle Tungsten (2001), “Penetrating Rays” and “Cold Fire”"],
+  ["La", "Lanthanum", 139, "Lanthanum begins the rare earths, a family of near-twin elements that fascinated Sacks, and he describes how hard they were to separate and how they puzzled Mendeleev. He wrote some 50,000 words about them for Uncle Tungsten, then cut them on the advice of his longtime editor, Kate Edgar. Lanthanum’s name comes from the Greek for “to lie hidden.”", "Uncle Tungsten (2001); Web of Stories interview (2011)"],
+  ["Ce", "Cerium", 140, "Sacks first heard of the rare earths from his mother: the flint in her cigarette lighter was mostly cerium. Cerium was also the secret ingredient in Carl Auer von Welsbach’s gas mantle, 1 part ceria to 99 parts thoria, a ratio Sacks describes as critical.", "Uncle Tungsten (2001)"],
+  ["Pr", "Praseodymium", 141, "Praseodymium is part of the rare-earth mixture in lighter flints like the one that first introduced Sacks to the rare earths. Carl Auer von Welsbach, the gas-mantle inventor Sacks writes about in Uncle Tungsten, split it from didymium in 1885.", "Uncle Tungsten (2001)"],
+  ["Nd", "Neodymium", 142, "In 2004 Sacks noted that neodymium was little more than an oddity for a century before it became the key to astonishingly strong magnets. Visiting the element collector Theodore Gray, he watched graphite float above neodymium magnets and took some graphite home to try it himself.", "“Greetings From the Island of Stability” (2004); Theodore Gray, “A Visit from Oliver Sacks” (2002)"],
+  ["Pm", "Promethium", 147, "In Uncle Tungsten, Sacks lists the gaps left in Mendeleev’s table, including a missing rare earth, element 61, which he says would be the hardest to predict. He also lists illinium and florentium among elements named for places that turned out not to exist; both were false claims to element 61, which was finally found in 1945 among uranium fission products.", "Uncle Tungsten (2001), “Mendeleev’s Garden”"],
+  ["Sm", "Samarium", 152, "In 2004 Sacks pointed out that samarium and neodymium were little more than oddities for a century before they became essential to powerful magnets, proof that new elements can surprise us. As a boy he collected samarskite, the mineral samarium is named after.", "“Greetings From the Island of Stability” (NYT, 2004); Uncle Tungsten (2001)"],
+  ["Eu", "Europium", 153, "Even as an adult, Sacks carried a pocket spectroscope on walks, studying streetlights and the rare-earth coatings that make modern lamps glow. Europium is one of those rare earths: it gives many lamps and screens their red, and it makes euro banknotes glow under ultraviolet light.", "On the Move (2015)"],
+  ["Gd", "Gadolinium", 158, "Sacks turned 64, his gadolinium year, in 1997, and his friend the paleontologist Stephen Jay Gould wrote him a birthday poem that Sacks later printed in his memoir On the Move. Visiting his element-collecting friends Jim and Jenny Marshall in Texas, he showed them that gadolinium stops being magnetic in hot water and becomes magnetic again in ice water.", "On the Move (2015); Jim and Jenny Marshall, The Hexagon"],
+  ["Tb", "Terbium", 159, "As a boy, Sacks longed to visit Ytterby, the little Swedish village that gave its name to four elements, terbium among them. The rare earths fascinated him because they were so alike that chemists spent most of a century telling them apart.", "Uncle Tungsten (2001)"],
+  ["Dy", "Dysprosium", 164, "Sacks wrote that the rare earths baffled chemists for a century, and dysprosium shows why: its name is Greek for “hard to get at.” Its discoverer, Paul-Émile Lecoq de Boisbaudran, appears in Uncle Tungsten as the man who found gallium, and he reportedly needed dozens of attempts to separate dysprosium.", "Uncle Tungsten (2001)"],
+  ["Ho", "Holmium", 165, "Sacks first heard of the rare earths from his mother, a heavy smoker, and he grew up dreaming of Ytterby, the Swedish village that named four of them. Holmium is named for Holmia, Latin for Stockholm, and it is among the most magnetic of all elements.", "Uncle Tungsten (2001)"],
+  ["Er", "Erbium", 166, "Erbium is one of four elements named for Ytterby, the Swedish village Sacks longed to visit as a boy. He turned 68 in 2001, the year his memoir of a chemical boyhood, Uncle Tungsten, was published. Today erbium-laced glass fibers boost the light signals that carry the internet across oceans.", "Uncle Tungsten (2001)"],
+  ["Tm", "Thulium", 169, "Sacks once had a sample of thulium sent to his sister-in-law for her 69th birthday, passing on his birthday-element tradition. He also loved the story that the chemist Carl Auer von Welsbach spent his last day covering his spectroscope and looking over his thulium samples before he died.", "Web of Stories interview (2011)"],
+  ["Yb", "Ytterbium", 174, "Ytterbium is another of the four elements named for Ytterby, the Swedish village Sacks dreamed of visiting. He delighted in the starry names Carl Auer von Welsbach gave this element and the next one, aldebaranium and cassiopeium, though chemists chose other names.", "Uncle Tungsten (2001)"],
+  ["Lu", "Lutetium", 175, "Sacks tells how the chemist Georges Urbain needed thousands of painstaking crystallizations to isolate lutetium, the last of the rare earths. Urbain saw at once that Henry Moseley’s new X-ray method, which Sacks celebrates in Uncle Tungsten, could identify such elements in days.", "Uncle Tungsten (2001), “Brilliant Light”"],
+  ["Hf", "Hafnium", 180, "Sacks recounts how Niels Bohr’s new theory of the atom predicted that element 72 would resemble zirconium, and it was soon found hiding in zirconium ores and named for Copenhagen. In a favorite dream, Sacks was hafnium, sharing an opera box at the Met with the other heavy metals. On the radio show Radiolab, the day before his 72nd birthday in 2005, he showed off two small pieces of hafnium.", "Uncle Tungsten (2001); Radiolab (2005)"],
+  ["Ta", "Tantalum", 181, "Tantalum was one of Sacks’s favorite metals, first met in Uncle Dave’s collection of old light bulbs with spidery zigzag tantalum filaments. The name made young Oliver picture Tantalus suffering in the underworld.", "Uncle Tungsten (2001)"],
+  ["W", "Tungsten", 184, "Sacks liked tungsten’s other name, wolfram, because it echoed his own middle name, Wolf. When the chemist Roald Hoffmann sent him a little bar of tungsten, it worked on Sacks like Proust’s madeleine, flooding him with memories, and he began writing about his boyhood. He even slept under a periodic-table comforter, right beneath tungsten.", "Uncle Tungsten (2001); On the Move (2015); Radiolab (2005)"],
+  ["Re", "Rhenium", 187, "Uncle Dave’s display of light bulbs ended with an empty one, a hoped-for bulb of the future with no filament, only a card naming rhenium. Found in 1925 by Ida Noddack’s team, rhenium was the last stable element to be discovered, a milestone Sacks returns to in his writing.", "Uncle Tungsten (2001)"],
+  ["Os", "Osmium", 192, "Uncle Dave’s collection included an osmium-filament bulb from 1897, the year Carl Auer von Welsbach made the first ones; brittle osmium couldn’t be drawn into wire, so its powder was mixed with a binder. Sacks also marveled at osmiridium, a natural alloy of osmium and iridium, the two densest substances on Earth.", "Uncle Tungsten (2001)"],
+  ["Ir", "Iridium", 193, "At the end of Uncle Tungsten, Sacks lists iridium among the metals he thinks of as his oldest friends. In 2004 he and the element collector Theodore Gray watched about a kilogram of his iridium melted into a single heavy slab in an electron-beam furnace in New Jersey.", "Uncle Tungsten (2001); Theodore Gray, periodictable.com"],
+  ["Pt", "Platinum", 195, "Uncle Dave once tossed young Oliver a nugget of platinum, denser than gold and just as resistant to tarnish. His mother lit the gas stove with a platinum loop, Sacks’s first example of a catalyst, a substance that speeds a reaction without being used up.", "Uncle Tungsten (2001)"],
+  ["Au", "Gold", 197, "In one boyhood experiment, Sacks sent a strong current through a fine gold wire and watched it vanish in a puff of red vapor: gaseous gold. In 2004 he wondered whether anyone would ever see element 111, gold’s heavier cousin, whose atoms fall apart in under a millisecond.", "Uncle Tungsten (2001); “Greetings From the Island of Stability” (2004)"],
+  ["Hg", "Mercury", 202, "Uncle Dave floated a lead bullet on a bowl of mercury to show young Oliver how dense it is, and Oliver later tried making oxygen by heating mercury oxide, as Joseph Priestley had. As a neurologist investigating a mysterious disease on Guam, Sacks considered Minamata disease, the nerve damage caused by mercury pollution in a Japanese bay.", "Uncle Tungsten (2001); The Island of the Colorblind (1997)"],
+  ["Tl", "Thallium", 205, "As a boy, Sacks loved Clerici solution, a liquid made from two thallium salts that is more than four times as dense as water; he carried a bottle to school and made people hold it. He also wrote about how thallium was found with the spectroscope, by its brilliant green line, and how hard it was to place in Mendeleev’s table.", "Uncle Tungsten (2001)"],
+  ["Pb", "Lead", 208, "Sacks first knew lead as the heavy, soft pipe a plumber left behind, and from Uncle Dave’s trick of floating a lead bullet on mercury. In Uncle Tungsten he explains that the decay chains of radium, actinium, and thorium all end in stable lead. Lead-208, with 82 protons and 126 neutrons, is the heaviest stable nucleus known.", "Uncle Tungsten (2001)"],
+  ["Bi", "Bismuth", 209, "As a boy, Sacks prized a piece of bismuth with crystals stepped like terraces. He found that both poles of a magnet push bismuth away, and he tried to build a bismuth compass that would point east–west. In 2004 he wrote that a lump of bismuth sat in front of him as he worked.", "Uncle Tungsten (2001); “Greetings From the Island of Stability” (2004)"],
+  ["Po", "Polonium", 210, "In the chapter “Madame Curie’s Element,” Sacks tells how the Curies found polonium in 1898, concentrated along with bismuth, and named it for Marie’s homeland, Poland. He notes that Mendeleev had predicted the element, and that polonium was once sold openly by a London firm.", "Uncle Tungsten (2001), “Madame Curie’s Element”"],
+  ["At", "Astatine", 210, "Sacks’s list of elements that turned out not to exist includes alabamine and helvetium, both false claims to element 85. On what would have been his 85th birthday, in 2018, the Oliver Sacks Foundation celebrated with astatine, so rare and short-lived that no one has ever seen a visible sample.", "Uncle Tungsten (2001); Oliver Sacks Foundation"],
+  ["Rn", "Radon", 222, "Sacks writes about radium’s emanation, the radioactive gas now called radon, far more radioactive than radium itself, and about radon seeds once implanted in patients to treat cancer. Recalling a display of element samples, he noticed that only radon was missing, presumably because it was too dangerous to show.", "Uncle Tungsten (2001); Everything in Its Place (2019)"],
+  ["Fr", "Francium", 223, "Francium is the heaviest of the alkali metals, the family young Sacks loved to drop into water, where cesium exploded on contact. Before Marguerite Perey found it in 1939, element 87 was falsely claimed under names like virginium and moldavium, which appear in Sacks’s list of elements that never were.", "Uncle Tungsten (2001)"],
+  ["Ra", "Radium", 226, "Sacks’s mother gave him Eve Curie’s biography of her mother when he was ten, and decades later he met Eve Curie, who signed it for him. Uncle Tungsten tells how the Curies boiled down tons of pitchblende for a tenth of a gram of radium, and Sacks later compared his own tedious lab work to theirs.", "Uncle Tungsten (2001); On the Move (2015)"],
+  ["Ac", "Actinium", 227, "In Uncle Tungsten, Sacks explains the three great radioactive families of uranium, thorium, and actinium, each giving off its own radioactive gas and each ending in lead. For what would have been his 89th birthday, the Oliver Sacks Foundation celebrated actinium, found in 1899 in the Curies’ leftover pitchblende.", "Uncle Tungsten (2001); Oliver Sacks Foundation (2022)"],
+  ["Th", "Thorium", 232, "Thorium made gaslight glow: Sacks describes Carl Auer von Welsbach’s mantle recipe of 99 parts thoria to 1 part ceria, which set off a thorium rush, and young Oliver took apart one of the family’s mantles to experiment. He also recounts radioactive quack products such as thorium inhalers and thorium toothpaste.", "Uncle Tungsten (2001), “Light for the Masses”"],
+  ["Pa", "Protactinium", 231, "In a 2005 letter to the chemists’ magazine Chemistry International, Sacks praised Henry Moseley for showing exactly which elements were still missing from the periodic table, element 91 among them. Protactinium’s name means “before actinium,” because it decays into actinium.", "Oliver Sacks, “Honoring a Hero,” Chemistry International (2005)"],
+  ["U", "Uranium", 238, "As a boy, Sacks collected London bus tickets, reading their letter-and-number codes as element symbols, until he had every element from H1 to U92. His uncle Abe gave him a chunk of pitchblende, uranium ore, and he repeated Becquerel’s discovery of radioactivity by leaving it on covered film. Years later, Jimmie G., a patient whose memory stopped in 1945, drew the periodic table for Sacks and insisted that uranium was the last element.", "Uncle Tungsten (2001); The Man Who Mistook His Wife for a Hat (1985), “The Lost Mariner”"],
+  ["Np", "Neptunium", 237, "Sacks recounts how Enrico Fermi believed in 1934 that he had made element 93 by firing neutrons at uranium, and how the chemist Ida Noddack argued that he was wrong. Neptunium was finally made at Berkeley in 1940, but, as Sacks notes, it and plutonium were kept secret until after the war.", "Uncle Tungsten (2001), “Mendeleev’s Garden”"],
+  ["Pu", "Plutonium", 239, "Glenn Seaborg’s team first nicknamed element 94 ultimium, sure that nothing heavier could exist, a story Sacks tells in “Greetings From the Island of Stability.” The physicist Jeremy Bernstein once told Sacks that holding a plutonium bomb core felt strangely warm.", "“Greetings From the Island of Stability” (2004); Uncle Tungsten (2001)"],
+  ["Am", "Americium", 241, "Sacks tells how a boy on a radio quiz show asked Glenn Seaborg whether he had made any new elements lately, and Seaborg let slip the existence of elements 95 and 96. It was November 1945, and Sacks himself was 12, the same age as the boy who asked.", "Uncle Tungsten (2001)"],
+  ["Cm", "Curium", 244, "Sacks wrote that naming man-made elements after scientists began with curium, honoring Marie and Pierre Curie, whose story enthralled him as a boy. In Awakenings he borrowed the Curie point, the temperature at which a magnet suddenly loses its magnetism, to describe his patients’ sudden all-or-nothing changes.", "Chemistry International (2005); Awakenings (1973)"],
+  ["Bk", "Berkelium", 249, "Berkelium is named for Berkeley, where Glenn Seaborg’s group made the first elements beyond uranium, a story Sacks tells in Uncle Tungsten. In 2004 he named Berkeley’s accelerator as one of three in the world hunting for an island of stable superheavy elements.", "Uncle Tungsten (2001); “Greetings From the Island of Stability” (2004)"],
+  ["Cf", "Californium", 252, "Californium is named for the state and university of California, where Seaborg’s team worked. Sacks lived in California from 1960 to 1965, interning in San Francisco and training in neurology at UCLA, part of the same university, while lifting weights at Muscle Beach.", "On the Move (2015)"],
+  ["Es", "Einsteinium", 253, "Sacks taught for more than four decades at the Albert Einstein College of Medicine in New York. In Uncle Tungsten he quotes Einstein’s praise for Niels Bohr’s model of the atom as the highest form of musicality in thought.", "Uncle Tungsten (2001), “Brilliant Light”"],
+  ["Fm", "Fermium", 257, "Sacks retells how Enrico Fermi fired neutrons at uranium in 1934 and wrongly believed he had created element 93, when he had actually been splitting atoms without realizing it. Fermium, found in the debris of the first hydrogen bomb in 1952, is among the elements Sacks listed as honoring pioneers of the nuclear age.", "Uncle Tungsten (2001); Chemistry International (2005)"],
+  ["Md", "Mendelevium", 258, "Mendelevium honors Dmitri Mendeleev, the hero of Sacks’s chapter “Mendeleev’s Garden.” Seeing the Science Museum’s wall-sized periodic table at about age 12 convinced Sacks that nature has a deep order, and he compared Mendeleev to Moses bringing down the tablets of the law.", "Uncle Tungsten (2001), “Mendeleev’s Garden”; Moment magazine (2008)"],
+  ["No", "Nobelium", 259, "Nobelium honors Alfred Nobel, and the Nobel Prizes run through Sacks’s stories of his scientific heroes. He enjoyed that Wilhelm Röntgen was too modest to travel to Stockholm for the first physics prize, that Ernest Rutherford was amused to win in chemistry, and that Marie Curie won in both.", "Chemistry International (2005)"],
+  ["Lr", "Lawrencium", 266, "Lawrencium honors Ernest Lawrence, inventor of the cyclotron, and Sacks listed it among the elements named for pioneers of the nuclear age. The Berkeley laboratory now named for Lawrence is where Seaborg’s team made the first elements beyond uranium, a story Sacks tells in Uncle Tungsten.", "Chemistry International (2005); Uncle Tungsten (2001)"],
+  ["Rf", "Rutherfordium", 267, "Sacks tells how Ernest Rutherford and Frederick Soddy discovered that radioactive atoms change into other elements, and how Rutherford warned Soddy not to call it transmutation or they would be dismissed as alchemists. He also enjoyed that Rutherford, who looked down on every science but physics, was amused to win the Nobel Prize in chemistry.", "Uncle Tungsten (2001); Chemistry International (2005)"],
+  ["Db", "Dubnium", 268, "Dubnium is named for Dubna, Russia, home of one of the three accelerators Sacks described as hunting for superheavy elements in 2004. That year he celebrated the Russian and American team at Dubna that announced elements 113 and 115.", "“Greetings From the Island of Stability” (2004)"],
+  ["Sg", "Seaborgium", 269, "Sacks met Glenn Seaborg in December 1997, and Seaborg told him that seeing the island of stable superheavy elements was one of his oldest dreams. In 2004 Sacks gave the collector Theodore Gray a seaborgium T-shirt, because Seaborg was then the only person to have had an element named for him while alive.", "“Greetings From the Island of Stability” (2004); Theodore Gray, periodictable.com"],
+  ["Bh", "Bohrium", 270, "In the chapter “Brilliant Light,” Niels Bohr’s quantum model of the atom finally explains the periodic table for the teenage Sacks, who chanted the sizes of its rows, 2, 8, 8, 18, 18, 32, to himself. Sacks listed bohrium among the elements honoring the pioneers of atomic science.", "Uncle Tungsten (2001), “Brilliant Light”; Chemistry International (2005)"],
+  ["Hs", "Hassium", 269, "In 2004 Sacks recalled that physicists once thought element 108 might be the true end of the periodic table, since heavier nuclei seemed to fall apart ever faster. Hassium proved them wrong: first made in 1984 at the Darmstadt lab he named among the island hunters, it is named for the German state of Hesse.", "“Greetings From the Island of Stability” (2004)"],
+  ["Mt", "Meitnerium", 278, "Meitnerium honors Lise Meitner, who in 1938 explained nuclear fission, the process that had fooled Enrico Fermi in the 1934 experiments Sacks describes in Uncle Tungsten. Sacks listed meitnerium among the elements named for scientists in his 2005 letter about element names.", "Uncle Tungsten (2001); Chemistry International (2005)"],
+  ["Ds", "Darmstadtium", 281, "Darmstadtium is named for Darmstadt, Germany, whose accelerator Sacks named in 2004 as one of three in the world hunting for stable superheavy elements. Its atoms survive only seconds, far from the island of stability he hoped to see reached.", "“Greetings From the Island of Stability” (2004)"],
+  ["Rg", "Roentgenium", 282, "In 2005 Sacks wrote a letter, “Honoring a Hero,” celebrating the naming of element 111 for Wilhelm Röntgen, who was too modest to attend his own Nobel ceremony. Uncle Tungsten’s chapter “Penetrating Rays” retells how Röntgen discovered X-rays in 1895 and worked in secret for weeks before announcing them.", "“Honoring a Hero,” Chemistry International (2005); Uncle Tungsten (2001)"],
+  ["Cn", "Copernicium", 285, "In 2004 Sacks described a predicted island of stability for superheavy elements beginning at element 112. In his essay “Scotoma” he cites the sun-centered solar system, proposed in ancient Greece and forgotten until Copernicus revived it, as a discovery science ignored; element 112 was named for Copernicus in 2010.", "“Greetings From the Island of Stability” (2004); The River of Consciousness (2017), “Scotoma”"],
+  ["Nh", "Nihonium", 286, "Element 113 was one of the two new elements whose 2004 announcement inspired Sacks’s op-ed “Greetings From the Island of Stability,” where he imagined it as a heavier cousin of thallium. In December 2015, after his death, the discovery was credited instead to Japan’s RIKEN lab, hence the name nihonium.", "“Greetings From the Island of Stability” (2004)"],
+  ["Fl", "Flerovium", 289, "In his 2004 op-ed, Sacks explained that 114 protons is a predicted magic number at the heart of the island of stability, and that an isotope of element 114 had already been made just nine neutrons short of the magic count. Flerovium is named for the Flerov Laboratory in Dubna, where it was made.", "“Greetings From the Island of Stability” (2004)"],
+  ["Mc", "Moscovium", 290, "Element 115 was the other headline element in Sacks’s 2004 op-ed, a heavier cousin of bismuth. With a lump of bismuth on his desk, he wondered what a super-bismuth would be like if it lasted long enough to collect. It was named in 2016 for the Moscow region, home of the Dubna lab.", "“Greetings From the Island of Stability” (2004)"],
+  ["Lv", "Livermorium", 293, "Livermorium honors Lawrence Livermore National Laboratory, whose scientists were the American half of the team behind the 2004 announcement that inspired Sacks’s op-ed. Element 116 sits inside the island of stability he described, predicted to run from element 112 to 118.", "“Greetings From the Island of Stability” (2004)"],
+  ["Ts", "Tennessine", 294, "Tennessine falls inside the island of stability Sacks described in 2004. It was first made in 2010, five years before his death, using berkelium-249 from Oak Ridge, Tennessee, and it was the last element discovered in the seventh row, which Seaborg had predicted, as Sacks reports, would end at element 118.", "“Greetings From the Island of Stability” (2004); Uncle Tungsten (2001)"],
+  ["Og", "Oganesson", 294, "Sacks reports Glenn Seaborg’s prediction that the seventh row of the periodic table would end with a noble gas at element 118, and in 2004 he described the island of stability as stretching up to 118. Oganesson now fills that last noble-gas spot, named for Yuri Oganessian, who led the Dubna team whose discoveries Sacks celebrated.", "Uncle Tungsten (2001); “Greetings From the Island of Stability” (2004)"],
+];
+
+/* =====================================================================
+   2. WHERE SACKS HIMSELF CONNECTS AN ELEMENT (OR AN AGE) TO HIS LIFE
+   Paraphrased. Check the original texts before quoting them.
+   ===================================================================== */
+const MPT = "Oliver Sacks, “My Periodic Table,” The New York Times, July 24, 2015";
+const JOY = "Oliver Sacks, “The Joy of Old Age. (No Kidding.),” The New York Times, July 6, 2013";
+const ESSAY = {
+  1: { cite: MPT, text: "The essay opens with physics: Sacks reads about the tiny difference in mass between the proton and the neutron, the two particles that build every nucleus." },
+  4: { cite: MPT, text: "The essay’s last image. After bismuth and polonium, Sacks turns to the other end of his table, where a piece of beryllium reminds him of his childhood and of how long ago his life began." },
+  6: { cite: MPT, text: "Sacks was 6 when World War II began and he was sent away to boarding school. In those lonely years, he writes, numbers became his friends." },
+  10: { cite: MPT, text: "At 10, back home in London, Sacks found new companions in the elements and the periodic table." },
+  11: { cite: JOY, text: "Sacks recalls that at 11 he could say, “I am sodium.” Elements and birthdays had been linked in his mind since boyhood." },
+  74: { cite: "Oliver Sacks, Uncle Tungsten: Memories of a Chemical Boyhood, 2001", text: "Sacks named his memoir of boyhood chemistry after his Uncle Dave, “Uncle Tungsten,” who made light bulbs with tungsten filaments and shared his love of metals with young Oliver." },
+  79: { cite: JOY, text: "Writing just before his 80th birthday, Sacks noted that at 79 he was gold." },
+  80: { cite: JOY, text: "Sacks opened his essay about turning 80 with a dream about mercury, element 80. He had once given a friend a bottle of mercury for the friend’s 80th birthday." },
+  81: { cite: MPT, text: "For his 81st birthday, friends in England who shared his passion for the elements sent Sacks thallium, element 81, as a birthday present." },
+  82: { cite: MPT, text: "Sacks turned 82 on July 9, 2015, about two weeks before the essay appeared. One part of his table is given over to lead, element 82, his newest birthday element." },
+  83: { cite: MPT, text: "Sacks doubted he would live to 83, yet having bismuth nearby felt hopeful. He had a soft spot for this plain gray metal that even metal lovers overlook, much as, as a doctor, he cared for patients the world overlooked." },
+  84: { cite: MPT, text: "Here the essay draws its line. Sacks did not expect to see 84, and he would not want polonium near him anyway, because of its fierce radioactivity." },
+  90: { cite: MPT, text: "Sacks also keeps crystals of thorium, element 90, which he compares to diamonds for their beauty. Because thorium is radioactive, they sit in a small lead box." },
+};
+
+/* =====================================================================
+   3. ANIMATION AND PAGE BEHAVIOR
+   ===================================================================== */
+// ---------- Timing and look (seconds unless noted) ----------
+const FLIGHT = 2.6;        // how long each nucleon takes to fly in
+const TRAIL = 0.09;        // length of each nucleon's motion trail, in seconds of flight
+const GLINT = 0.8;         // how long a nucleon glows after it lands
+const HOLD = 0.8;          // pause after the last nucleon lands, before the nucleus rises
+const RISE = 2.8;          // glide from where the nucleus forms up to where it rests
+const LEAVE = 1.6;         // nucleons drift away when you try another age
+const FOCAL = 1600;        // perspective strength in px (bigger = flatter)
+const FORM_Y = 0.36;       // where the nucleus forms, as a fraction of screen height
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Canvas colors, matching --proton and --neutron in the CSS.
+const PROTON = { light: "#ffe0cc", mid: "#f26b3d", dark: "#4d1308", trail: "255, 150, 110" };
+const NEUTRON = { light: "#f2f7fd", mid: "#93aecf", dark: "#1a263a", trail: "170, 200, 235" };
+
+// ---------- Small helpers ----------
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+const easeInCubic = (t) => t ** 3;
+const easeInOutSine = (t) => (1 - Math.cos(Math.PI * t)) / 2;
+const length3 = (p) => Math.hypot(p.x, p.y, p.z);
+const clock = () => performance.now() / 1000;
+const $ = (id) => document.getElementById(id);
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+// ---------- Canvas and pre-drawn sprites ----------
+const canvas = $("sky");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+// A shaded ball, lit from the upper left. Drawing it once and reusing it keeps every frame fast.
+function sphereSprite({ light, mid, dark }) {
+  const s = 128, c = document.createElement("canvas");
+  c.width = c.height = s;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(s * 0.36, s * 0.3, s * 0.03, s * 0.5, s * 0.5, s * 0.5);
+  grad.addColorStop(0, light);
+  grad.addColorStop(0.42, mid);
+  grad.addColorStop(1, dark);
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2);
+  g.fill();
+  return c;
+}
+
+// A soft, warm halo used for the glow behind the nucleus and for landing flashes.
+function glowSprite(rgb) {
+  const s = 128, c = document.createElement("canvas");
+  c.width = c.height = s;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grad.addColorStop(0, `rgba(${rgb}, 1)`);
+  grad.addColorStop(0.35, `rgba(${rgb}, 0.35)`);
+  grad.addColorStop(1, `rgba(${rgb}, 0)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, s, s);
+  return c;
+}
+
+const SPRITE = { p: sphereSprite(PROTON), n: sphereSprite(NEUTRON) };
+const GLOW = glowSprite("255, 200, 170");
+
+// ---------- The night sky ----------
+const stars = Array.from({ length: 260 }, () => ({
+  x: Math.random(),
+  y: Math.random(),
+  r: 0.25 + Math.random() ** 3 * 1.3,   // mostly faint pinpricks, a few brighter stars
+  phase: Math.random() * Math.PI * 2,
+  speed: 0.3 + Math.random() * 0.9,
+}));
+
+function drawStars(now) {
+  ctx.fillStyle = "#dfe6f5";
+  for (const s of stars) {
+    const twinkle = REDUCED ? 0.5 : 0.5 + 0.5 * Math.sin(now * s.speed + s.phase);
+    ctx.globalAlpha = (0.2 + 0.6 * twinkle) * Math.min(1, s.r);
+    ctx.beginPath();
+    ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- Building a nucleus ----------
+function randomInBall(radius) {
+  for (;;) {
+    const x = Math.random() * 2 - 1, y = Math.random() * 2 - 1, z = Math.random() * 2 - 1;
+    if (x * x + y * y + z * z <= 1) return { x: x * radius, y: y * radius, z: z * radius };
+  }
+}
+
+// Packs `count` balls of radius 1 into a round cluster: scatter them, then repeatedly
+// squeeze everything toward the middle while pushing apart any two that overlap.
+function packSpheres(count) {
+  const GAP = 1.9;   // distance between neighbors' centers; a little under 2 so they nestle
+  const pts = Array.from({ length: count }, () => randomInBall(1.2 * Math.cbrt(count)));
+  for (let step = 0; step < 150; step++) {
+    const squeeze = step < 120 ? 0.985 : 1;   // the last steps only settle overlaps
+    for (const p of pts) { p.x *= squeeze; p.y *= squeeze; p.z *= squeeze; }
+    for (let i = 0; i < count; i++) {
+      for (let j = i + 1; j < count; j++) {
+        const a = pts[i], b = pts[j];
+        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= GAP * GAP) continue;
+        const d = Math.sqrt(d2) || 0.001;
+        const push = (GAP - d) / d / 2;        // each one moves half the overlap
+        a.x -= dx * push; a.y -= dy * push; a.z -= dz * push;
+        b.x += dx * push; b.y += dy * push; b.z += dz * push;
+      }
+    }
+  }
+  // Re-center the cluster on its middle.
+  const mid = { x: 0, y: 0, z: 0 };
+  for (const p of pts) { mid.x += p.x / count; mid.y += p.y / count; mid.z += p.z / count; }
+  for (const p of pts) { p.x -= mid.x; p.y -= mid.y; p.z -= mid.z; }
+  return pts;
+}
+
+function buildNucleus(protons, mass) {
+  // Fill from the inside out, so later nucleons never fly through earlier ones.
+  const homes = packSpheres(mass).sort((a, b) => length3(a) - length3(b));
+  const types = shuffle([...Array(protons).fill("p"), ...Array(mass - protons).fill("n")]);
+
+  // About 4.4 s for hydrogen, up to about 6.2 s for the heaviest nuclei. Big nuclei
+  // stay short because their nucleons set off in a quicker stream, not one by one.
+  const total = 4.4 + Math.min(mass, 300) * 0.006;
+  const flight = mass === 1 ? total : FLIGHT;
+  const spread = total - flight;   // window over which departures are spread out
+
+  const nucleons = homes.map((home, i) => ({
+    home,                                        // resting place, in nucleon radii
+    type: types[i],                              // "p" or "n"
+    start: mass === 1 ? 0 : spread * (i / (mass - 1)),
+    angle: Math.random() * Math.PI * 2,          // which side of the screen it comes from
+    depth: Math.random() * 2 - 1,                // starts nearer to you or farther away
+    bend: Math.random() * 2 - 1,                 // how much its path curves
+  }));
+  return { nucleons, flight, done: total, radius: Math.max(...homes.map(length3)) };
+}
+
+// ---------- Scene state ----------
+// idle → assembling → rising → resting → leaving → idle
+const scene = { state: "idle", z: 0, nucleus: null, t0: 0, riseAt: 0, leaveAt: 0, leaveFrom: null, yaw: 0, pitch: 0, spin: 0 };
+
+// On-screen radius of one nucleon. Heavier nuclei use slightly smaller balls so they fit.
+function nucleonPx() {
+  return Math.min(W, H) * 0.032 / (1 + 0.13 * scene.nucleus.radius);
+}
+
+function formPoint() {
+  return { x: W / 2, y: H * FORM_Y, scale: 1 };
+}
+
+// Centered in the space above the card, shrunk a little if a small screen needs it.
+function restPoint() {
+  const y = Math.max((H - card.offsetHeight) / 2, H * 0.16);
+  const radius = (scene.nucleus.radius + 1) * nucleonPx();
+  return { x: W / 2, y, scale: Math.min(1, (y - 12) / (radius * 1.15)) };
+}
+
+function center(now) {
+  if (scene.state === "assembling") return formPoint();
+  if (scene.state === "leaving") return scene.leaveFrom;
+  const a = formPoint(), b = restPoint();
+  const u = scene.state === "rising" ? easeInOutSine(clamp01((now - scene.riseAt) / RISE)) : 1;
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), scale: lerp(a.scale, b.scale, u) };
+}
+
+// The spin speed rides two slow waves, so the turning speeds up and eases off and never looks mechanical.
+// The nucleus also tilts back and forth as it turns.
+function updateSpin(now, dt) {
+  if (REDUCED) return;
+  const target = scene.state === "assembling" ? 0.35 : 1;
+  scene.spin += (target - scene.spin) * (1 - Math.exp(-dt * 0.6));
+  const speed = 0.24 + 0.14 * Math.sin(now * 0.37) + 0.05 * Math.sin(now * 1.13);
+  scene.yaw += dt * speed * scene.spin;
+  scene.pitch = 0.38 * Math.sin(scene.yaw * 0.55 + 0.5);
+}
+
+function rotate(p, yaw, pitch) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const x = p.x * cy + p.z * sy;
+  const z = -p.x * sy + p.z * cy;
+  return { x, y: p.y * cp - z * sp, z: p.y * sp + z * cp };
+}
+
+// Where a nucleon is along its flight, from 0 (far off-screen) to 1 (home).
+// The straight path is bent into a gentle arc that disappears on arrival.
+function flightPos(n, e, target, reach) {
+  const sx = Math.cos(n.angle) * reach, sy = Math.sin(n.angle) * reach, sz = n.depth * 600;
+  const bend = Math.sin(Math.PI * e) * n.bend * reach * 0.22;
+  return {
+    x: lerp(sx, target.x, e) - Math.sin(n.angle) * bend,
+    y: lerp(sy, target.y, e) + Math.cos(n.angle) * bend,
+    z: lerp(sz, target.z, e),
+  };
+}
+
+// 3D → screen, with simple perspective: nearer things are bigger.
+function toScreen(pos, c) {
+  const k = FOCAL / (FOCAL - Math.min(pos.z, FOCAL * 0.6));
+  return { x: c.x + pos.x * k, y: c.y + pos.y * k, k };
+}
+
+// ---------- Drawing the nucleus ----------
+function drawGlow(x, y, radius, alpha) {
+  if (alpha <= 0.002) return;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(GLOW, x - radius, y - radius, radius * 2, radius * 2);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function drawTrail(from, to, width, rgb, alpha) {
+  const grad = ctx.createLinearGradient(from.x, from.y, to.x, to.y);
+  grad.addColorStop(0, `rgba(${rgb}, 0)`);
+  grad.addColorStop(1, `rgba(${rgb}, ${0.55 * alpha})`);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.lineTo(to.x, to.y);
+  ctx.stroke();
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function drawNucleus(now) {
+  const { nucleons, flight, done, radius } = scene.nucleus;
+  const t = now - scene.t0;
+  const c = center(now);
+  const r = nucleonPx() * c.scale;                    // nucleon radius on screen
+  const nucleusR = (radius + 1) * r;                   // whole nucleus radius on screen
+  const reach = Math.hypot(W, H) * 0.85;               // flights start this far away
+  const leaving = scene.state === "leaving" ? easeInCubic(clamp01((now - scene.leaveAt) / LEAVE)) : 0;
+  const items = [];
+  let landed = 0;
+
+  for (const n of nucleons) {
+    const p = clamp01((t - n.start) / flight);       // 0 = not yet launched, 1 = home
+    if (p <= 0) continue;
+    if (p >= 1) landed++;
+    const home = rotate(n.home, scene.yaw, scene.pitch);
+    const target = { x: home.x * r, y: home.y * r, z: home.z * r };
+    const item = { type: n.type, alpha: 1, glint: 0, trailFrom: null };
+
+    if (REDUCED) {
+      item.pos = target;
+      item.alpha = p;                                  // fade in place instead of flying
+    } else {
+      item.pos = flightPos(n, easeOutCubic(p), target, reach);
+      item.alpha = clamp01(p * 6);                     // fade in at the very start of the flight
+      if (p < 1) item.trailFrom = flightPos(n, easeOutCubic(clamp01(p - TRAIL / flight)), target, reach);
+      const sinceLanding = t - n.start - flight;
+      if (sinceLanding >= 0 && sinceLanding < GLINT) item.glint = (1 - sinceLanding / GLINT) ** 2;
+    }
+
+    if (leaving) {                                     // drift back out the way it came
+      if (!REDUCED) item.pos = flightPos(n, 1 - leaving, target, reach);
+      item.alpha = 1 - leaving;
+      item.glint = 0;
+    }
+    items.push(item);
+  }
+
+  // A soft glow behind the nucleus that brightens as it fills in, with a swell when it completes.
+  const sinceDone = t - done;
+  const swell = sinceDone > 0 ? Math.min(1, sinceDone * 6) * Math.exp(-sinceDone * 1.5) : 0;
+  const fill = landed / nucleons.length;
+  drawGlow(c.x, c.y, nucleusR * 3.2, (0.1 + 0.16 * fill + 0.35 * swell) * (1 - leaving));
+
+  // Draw back to front so nearer nucleons cover farther ones.
+  items.sort((a, b) => a.pos.z - b.pos.z);
+  for (const it of items) {
+    const s = toScreen(it.pos, c);
+    const size = r * 1.04 * s.k;
+    const color = it.type === "p" ? PROTON : NEUTRON;
+    if (it.trailFrom) drawTrail(toScreen(it.trailFrom, c), s, size * 0.9, color.trail, it.alpha);
+    const depthShade = 0.55 + 0.45 * clamp01((it.pos.z + nucleusR) / (2 * nucleusR));
+    ctx.globalAlpha = it.alpha * depthShade;
+    ctx.drawImage(SPRITE[it.type], s.x - size, s.y - size, size * 2, size * 2);
+    ctx.globalAlpha = 1;
+    if (it.glint) drawGlow(s.x, s.y, size * 2.6, it.glint * 0.6);
+  }
+
+  // One ring of light spreads out when the last nucleon lands.
+  if (!REDUCED && !leaving && sinceDone > 0 && sinceDone < 2.4) {
+    const u = sinceDone / 2.4;
+    ctx.strokeStyle = `rgba(255, 214, 190, ${0.45 * (1 - u) ** 2})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, nucleusR * (1.05 + 1.6 * easeOutCubic(u)), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+// ---------- Page elements ----------
+const titleEl = $("title");
+const form = $("entry");
+const input = $("age");
+const hint = $("hint");
+const countEl = $("count");
+const card = $("card");
+const HINT_TEXT = hint.textContent;
+
+// Counts protons and neutrons as they land: "34 of 82 protons · 52 of 126 neutrons".
+let lastCount = "";
+function updateCount(t) {
+  const { nucleons, flight } = scene.nucleus;
+  let protons = 0, neutrons = 0;
+  for (const n of nucleons) {
+    if (t < n.start + flight) continue;
+    if (n.type === "p") protons++; else neutrons++;
+  }
+  const text = `${protons}/${neutrons}`;
+  if (text === lastCount) return;
+  lastCount = text;
+  const totalNeutrons = nucleons.length - scene.z;
+  countEl.innerHTML = `<b class="p">${protons}</b> of ${scene.z} ${scene.z === 1 ? "proton" : "protons"}` +
+    (totalNeutrons ? ` · <b class="n">${neutrons}</b> of ${totalNeutrons} neutrons` : "");
+}
+
+function fillCard(z) {
+  const [symbol, name, mass, about, source] = ELEMENTS[z - 1];
+  const neutrons = mass - z;
+  $("tile-z").textContent = z;
+  $("tile-sym").textContent = symbol;
+  $("tile-a").textContent = mass;
+  $("el-name").textContent = name;
+  $("nuclide").innerHTML = `${name}-${mass} · <span class="p">${z} ${z === 1 ? "proton" : "protons"}</span>` +
+    ` · <span class="n">${neutrons} ${neutrons === 1 ? "neutron" : "neutrons"}</span>`;
+  $("age-line").textContent = `${z} ${z === 1 ? "proton" : "protons"}, one for each year. At ${z}, you could say, “I am ${name.toLowerCase()}.”`;
+  const essay = ESSAY[z];
+  $("essay").hidden = !essay;
+  if (essay) {
+    $("essay-text").textContent = essay.text;
+    $("essay-cite").textContent = essay.cite;
+  }
+  $("about-title").textContent = `Sacks and ${name.toLowerCase()}`;
+  $("about-text").textContent = about;
+  $("about-cite").textContent = source;
+}
+
+// ---------- Moving between states ----------
+function begin(z) {
+  scene.z = z;
+  scene.nucleus = buildNucleus(z, ELEMENTS[z - 1][2]);
+  scene.state = "assembling";
+  scene.t0 = clock();
+  scene.spin = 0.35;
+  scene.yaw = Math.random() * Math.PI * 2;
+  lastCount = "";
+  fillCard(z);
+  input.readOnly = true;
+  input.blur();
+  titleEl.classList.add("is-gone");
+  hint.hidden = true;
+  countEl.hidden = false;
+}
+
+function startRising(now) {
+  scene.state = "rising";
+  scene.riseAt = now;
+  form.classList.add("is-gone");
+  card.scrollTop = 0;
+  card.inert = false;
+  card.classList.add("is-up");
+}
+
+function tryAnother() {
+  if (scene.state !== "rising" && scene.state !== "resting") return;
+  const now = clock();
+  scene.leaveFrom = center(now);
+  scene.state = "leaving";
+  scene.leaveAt = now;
+  card.classList.remove("is-up");
+  card.inert = true;
+  setTimeout(() => {
+    titleEl.classList.remove("is-gone");
+    form.classList.remove("is-gone");
+    input.readOnly = false;
+    input.value = "";
+    hint.hidden = false;
+    countEl.hidden = true;
+    input.focus({ preventScroll: true });
+  }, 900);
+}
+
+function update(now, dt) {
+  if (scene.state === "idle") return;
+  updateSpin(now, dt);
+  const t = now - scene.t0;
+  if (scene.state === "assembling") {
+    updateCount(t);
+    if (t > scene.nucleus.done + HOLD) startRising(now);
+  } else if (scene.state === "rising" && now - scene.riseAt > RISE) {
+    scene.state = "resting";
+  } else if (scene.state === "leaving" && now - scene.leaveAt > LEAVE) {
+    scene.state = "idle";
+    scene.nucleus = null;
+  }
+}
+
+// ---------- Input ----------
+function showError() {
+  hint.textContent = "Enter a whole number from 1 to 118.";
+  hint.classList.add("is-error");
+  input.classList.remove("is-shaking");
+  void input.offsetWidth;   // restart the shake animation
+  input.classList.add("is-shaking");
+}
+
+input.addEventListener("input", () => {
+  input.value = input.value.replace(/\D/g, "").slice(0, 3);
+  hint.textContent = HINT_TEXT;
+  hint.classList.remove("is-error");
+});
+
+// Enter starts the animation. The page listens for the key itself, not only for the form's
+// submit event, so it still works when embedded somewhere that turns form submission off.
+function submitAge(event) {
+  event.preventDefault();
+  if (scene.state !== "idle" && scene.state !== "leaving") return;
+  const z = Number(input.value);
+  if (Number.isInteger(z) && z >= 1 && z <= 118) begin(z);
+  else showError();
+}
+form.addEventListener("submit", submitAge);
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") submitAge(event);
+});
+
+$("again").addEventListener("click", tryAnother);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") tryAnother();
+});
+
+// ---------- Main loop ----------
+let last = clock();
+function frame() {
+  const now = clock();
+  const dt = Math.min(0.05, now - last);
+  last = now;
+  update(now, dt);
+  ctx.clearRect(0, 0, W, H);
+  drawStars(now);
+  if (scene.nucleus) drawNucleus(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+input.focus({ preventScroll: true });
+</script>
+</body>
+</html>
