@@ -426,7 +426,9 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---------- Touch and float (once the nucleus is complete) ----------
 const PUSH_REACH = 4;      // how near the cursor must come to push a nucleon, in nucleon radii
-const PUSH = 36000;        // how hard the cursor pushes nucleons away, in px/s²
+const PUSH = 1;            // a pushed nucleon flies off at up to this many times the cursor's speed
+const GRIP = 100;          // how quickly a pushed nucleon picks up that speed (higher = snappier, at most 120)
+const MAX_CURSOR_SPEED = 3000; // px/s; a faster flick pushes as hard as this
 const SPRING = 38;         // how hard each nucleon is pulled back to its home
 const DAMPING = 9;         // how fast the bouncing dies down (higher = calmer, lower = bouncier)
 const FLOAT = 0.14;        // how far each nucleon drifts on its own, in nucleon radii
@@ -649,26 +651,32 @@ function floatOffset(n, now, amount) {
 
 // Pushes a nucleon away from the cursor, and springs it back home once the cursor leaves.
 // (x, y) is the nucleon's home on screen; its push offset (ox, oy) is added on top.
-// The step is split into small pieces so a strong push never makes it shake.
+// The step is split into small pieces so the motion stays smooth and never shakes.
 function pushAndSpring(n, x, y, reach, dt, touchable) {
   const steps = Math.ceil(dt * 120);
   const h = dt / steps;
   for (let i = 0; i < steps; i++) {
-    let ax = -SPRING * n.ox - DAMPING * n.vx;      // spring toward home, with damping
-    let ay = -SPRING * n.oy - DAMPING * n.vy;
+    n.vx += (-SPRING * n.ox - DAMPING * n.vx) * h;   // spring toward home, with damping
+    n.vy += (-SPRING * n.oy - DAMPING * n.vy) * h;
     if (touchable && pointer.active) {
-      const dx = x + n.ox - pointer.x, dy = y + n.oy - pointer.y;
+      // Trace the cursor's path through this frame, so a fast swipe can't skip over anything.
+      const u = (i + 1) / steps;
+      const dx = x + n.ox - lerp(pointer.fromX, pointer.x, u);
+      const dy = y + n.oy - lerp(pointer.fromY, pointer.y, u);
       const d = Math.hypot(dx, dy);
       if (d < reach) {
-        // Straight away from the cursor, strongest up close and fading to nothing at `reach`.
-        const strength = PUSH * (1 - d / reach) ** 2;
+        // Speed it up, straight away from the cursor, toward a speed in step with the cursor's:
+        // the full share up close, fading to nothing at `reach`. When the cursor stops, so does
+        // the push, and nucleons drift home even with the cursor sitting right on top of them.
         const away = d > 0.5 ? { x: dx / d, y: dy / d } : { x: Math.cos(n.phase), y: Math.sin(n.phase) };
-        ax += away.x * strength;
-        ay += away.y * strength;
+        const wanted = PUSH * pointer.speed * (1 - d / reach);
+        const shortfall = wanted - Math.max(0, n.vx * away.x + n.vy * away.y);
+        if (shortfall > 0) {
+          n.vx += away.x * shortfall * GRIP * h;
+          n.vy += away.y * shortfall * GRIP * h;
+        }
       }
     }
-    n.vx += ax * h;
-    n.vy += ay * h;
     n.ox += n.vx * h;
     n.oy += n.vy * h;
   }
@@ -942,15 +950,35 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") tryAnother();
 });
 
-// Where the cursor (or a finger) is. Nucleons near it get pushed away.
-const pointer = { x: 0, y: 0, active: false };
+// Where the cursor (or a finger) is, and how fast it is moving. Nucleons near it get pushed
+// away, faster when it moves faster; a cursor that holds still pushes nothing.
+// (fromX, fromY) is where it was at the previous frame.
+const pointer = { x: 0, y: 0, active: false, lastX: 0, lastY: 0, fromX: 0, fromY: 0, speed: 0 };
 function movePointer(event) {
+  if (!pointer.active) {              // it just appeared: don't count the jump as a fast swipe
+    pointer.lastX = pointer.fromX = event.clientX;
+    pointer.lastY = pointer.fromY = event.clientY;
+  }
   pointer.x = event.clientX;
   pointer.y = event.clientY;
   pointer.active = true;
 }
 function dropPointer() {
   pointer.active = false;
+  pointer.speed = 0;
+}
+
+// Measures the cursor's speed once a frame, in px/s. Mouse events arrive unevenly, so the
+// speed is smoothed over about 1/20 of a second; it settles to 0 when the cursor stops.
+function trackPointer(elapsed) {
+  if (!pointer.active || elapsed <= 0) return;
+  pointer.fromX = pointer.lastX;
+  pointer.fromY = pointer.lastY;
+  const moved = Math.hypot(pointer.x - pointer.lastX, pointer.y - pointer.lastY);
+  pointer.lastX = pointer.x;
+  pointer.lastY = pointer.y;
+  const speed = Math.min(moved / elapsed, MAX_CURSOR_SPEED);
+  pointer.speed += (speed - pointer.speed) * (1 - Math.exp(-elapsed / 0.05));
 }
 window.addEventListener("pointermove", movePointer);
 window.addEventListener("pointerdown", movePointer);
@@ -965,8 +993,10 @@ window.addEventListener("blur", dropPointer);
 let last = clock();
 function frame() {
   const now = clock();
-  const dt = Math.min(0.05, now - last);
+  const elapsed = now - last;
+  const dt = Math.min(0.05, elapsed);   // a long pause (a hidden tab) never makes things jump
   last = now;
+  trackPointer(elapsed);
   update(now, dt);
   ctx.clearRect(0, 0, W, H);
   drawStars(now);
