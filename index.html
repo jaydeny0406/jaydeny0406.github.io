@@ -431,6 +431,9 @@ const GRIP = 100;          // how quickly a pushed nucleon picks up that speed (
 const MAX_CURSOR_SPEED = 3000; // px/s; a faster flick pushes as hard as this
 const SPRING = 38;         // how hard each nucleon is pulled back to its home
 const DAMPING = 9;         // how fast the bouncing dies down (higher = calmer, lower = bouncier)
+const CONTACT = 1.8;       // nucleons closer than this push each other apart, in nucleon radii (at rest they sit 1.9 apart)
+const SEPARATE = 0.8;      // how much of an overlap is undone at each small step (higher = firmer)
+const SLIP_TIME = 0.8;     // seconds a nucleon wedged out of place takes to slip past its neighbors
 const FLOAT = 0.14;        // how far each nucleon drifts on its own, in nucleon radii
 const FLOAT_IN = 2.5;      // seconds the floating takes to fade in after the nucleus completes
 
@@ -582,8 +585,11 @@ function buildNucleus(protons, mass) {
     bend: Math.random() * 2 - 1,                 // how much its path curves
     phase: Math.random() * Math.PI * 2,          // where it starts in its gentle float
     drift: 0.5 + Math.random() * 0.5,            // how fast it floats
-    ox: 0, oy: 0,                                // how far the cursor has pushed it, in screen px
-    vx: 0, vy: 0,                                // how fast it is moving from that push, in px/s
+    hx: 0, hy: 0, hz: 0,                         // its home this frame, in px from the nucleus's center
+    ox: 0, oy: 0, oz: 0,                         // how far it has been pushed from home, in px
+    vx: 0, vy: 0, vz: 0,                         // how fast it is moving from that push, in px/s
+    moving: false,                               // out of place or still moving after a push
+    slip: 0,                                     // 0 = full personal space, 1 = wedged and slipping past neighbors
   }));
   return { nucleons, flight, done: total, radius: Math.max(...homes.map(length3)) };
 }
@@ -649,36 +655,84 @@ function floatOffset(n, now, amount) {
   };
 }
 
-// Pushes a nucleon away from the cursor, and springs it back home once the cursor leaves.
-// (x, y) is the nucleon's home on screen; its push offset (ox, oy) is added on top.
-// The step is split into small pieces so the motion stays smooth and never shakes.
-function pushAndSpring(n, x, y, reach, dt, touchable) {
+// ---------- Pushing, bumping and springing back ----------
+// Once the nucleus is complete, the cursor can push nucleons out of place. Each nucleon keeps
+// its home for this frame (hx, hy, hz), how far it has been pushed from it (ox, oy, oz), and
+// how fast it is moving (vx, vy, vz), all in px. Each frame is split into small steps so fast
+// motion stays smooth and never shakes.
+function moveNucleons(list, c, r, dt, touchable) {
   const steps = Math.ceil(dt * 120);
   const h = dt / steps;
+  const reach = Math.max(PUSH_REACH * r, 60);           // cursor push radius on screen, at least 60 px
   for (let i = 0; i < steps; i++) {
-    n.vx += (-SPRING * n.ox - DAMPING * n.vx) * h;   // spring toward home, with damping
-    n.vy += (-SPRING * n.oy - DAMPING * n.vy) * h;
-    if (touchable && pointer.active) {
-      // Trace the cursor's path through this frame, so a fast swipe can't skip over anything.
-      const u = (i + 1) / steps;
-      const dx = x + n.ox - lerp(pointer.fromX, pointer.x, u);
-      const dy = y + n.oy - lerp(pointer.fromY, pointer.y, u);
-      const d = Math.hypot(dx, dy);
-      if (d < reach) {
-        // Speed it up, straight away from the cursor, toward a speed in step with the cursor's:
-        // the full share up close, fading to nothing at `reach`. When the cursor stops, so does
-        // the push, and nucleons drift home even with the cursor sitting right on top of them.
-        const away = d > 0.5 ? { x: dx / d, y: dy / d } : { x: Math.cos(n.phase), y: Math.sin(n.phase) };
-        const wanted = PUSH * pointer.speed * (1 - d / reach);
-        const shortfall = wanted - Math.max(0, n.vx * away.x + n.vy * away.y);
-        if (shortfall > 0) {
-          n.vx += away.x * shortfall * GRIP * h;
-          n.vy += away.y * shortfall * GRIP * h;
-        }
+    // Trace the cursor's path through this frame, so a fast swipe can't skip over anything.
+    const u = (i + 1) / steps;
+    const cursor = { x: lerp(pointer.fromX, pointer.x, u), y: lerp(pointer.fromY, pointer.y, u) };
+    for (const n of list) {
+      n.vx += (-SPRING * n.ox - DAMPING * n.vx) * h;    // spring toward home, with damping
+      n.vy += (-SPRING * n.oy - DAMPING * n.vy) * h;
+      n.vz += (-SPRING * n.oz - DAMPING * n.vz) * h;
+      if (touchable && pointer.active) pushFromCursor(n, cursor, c, reach, h);
+      n.ox += n.vx * h;
+      n.oy += n.vy * h;
+      n.oz += n.vz * h;
+      n.moving = Math.abs(n.ox) + Math.abs(n.oy) + Math.abs(n.oz) > 0.3 ||
+        Math.abs(n.vx) + Math.abs(n.vy) + Math.abs(n.vz) > 3;
+      // A nucleon wedged out of place (more than a radius from home but hardly moving, held
+      // between neighbors) slowly gets to slip past them, so it always finds its way home.
+      const wedged = n.ox * n.ox + n.oy * n.oy + n.oz * n.oz > r * r &&
+        n.vx * n.vx + n.vy * n.vy + n.vz * n.vz < r * r;
+      n.slip = clamp01(n.slip + (wedged ? h / SLIP_TIME : -h / 0.3));
+    }
+    if (touchable) keepApart(list, CONTACT * r);
+  }
+}
+
+// Speeds a nucleon up, straight away from the cursor, toward a speed in step with the cursor's:
+// the full share up close, fading to nothing at `reach`. When the cursor stops, so does the
+// push, and nucleons drift home even with the cursor sitting right on top of them.
+function pushFromCursor(n, cursor, c, reach, h) {
+  const s = toScreen({ x: n.hx + n.ox, y: n.hy + n.oy, z: n.hz + n.oz }, c);
+  const dx = s.x - cursor.x, dy = s.y - cursor.y;
+  const d = Math.hypot(dx, dy);
+  if (d >= reach) return;
+  const away = d > 0.5 ? { x: dx / d, y: dy / d } : { x: Math.cos(n.phase), y: Math.sin(n.phase) };
+  const wanted = PUSH * pointer.speed * (1 - d / reach);
+  const shortfall = wanted - Math.max(0, n.vx * away.x + n.vy * away.y);
+  if (shortfall > 0) {
+    n.vx += away.x * shortfall * GRIP * h;
+    n.vy += away.y * shortfall * GRIP * h;
+  }
+}
+
+// Nucleons bump into each other instead of sinking in. Any two closer than `contact` are eased
+// apart, and if one is moving into the other they share that speed, so a push spreads through
+// the nucleus like a nudge through a crowd. Only pairs with a nucleon that is out of place or
+// moving are checked, because a nucleus at rest never overlaps itself.
+function keepApart(list, contact) {
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      if (!a.moving && !b.moving) continue;
+      const dx = b.hx + b.ox - a.hx - a.ox;
+      const dy = b.hy + b.oy - a.hy - a.oy;
+      const dz = b.hz + b.oz - a.hz - a.oz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      const space = contact * (1 - 0.5 * Math.max(a.slip, b.slip));   // a wedged nucleon may slip past
+      if (d2 >= space * space || d2 === 0) continue;
+      const d = Math.sqrt(d2);
+      const nx = dx / d, ny = dy / d, nz = dz / d;      // direction from a to b
+      const shift = (space - d) * SEPARATE / 2;         // each one moves back part of the overlap
+      a.ox -= nx * shift; a.oy -= ny * shift; a.oz -= nz * shift;
+      b.ox += nx * shift; b.oy += ny * shift; b.oz += nz * shift;
+      const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz;
+      if (closing > 0) {                                // moving into each other: share that speed
+        const share = closing / 2;
+        a.vx -= nx * share; a.vy -= ny * share; a.vz -= nz * share;
+        b.vx += nx * share; b.vy += ny * share; b.vz += nz * share;
       }
     }
-    n.ox += n.vx * h;
-    n.oy += n.vy * h;
   }
 }
 
@@ -742,7 +796,6 @@ function drawNucleus(now, dt) {
   };
   const nucleusR = (radius + 1) * r;                   // whole nucleus radius on screen
   const reach = Math.hypot(W, H) * 0.85;               // flights start this far away
-  const pushReach = Math.max(PUSH_REACH * r, 60);      // cursor push radius on screen, at least 60 px
   const items = [];
   let landed = 0;
 
@@ -750,6 +803,10 @@ function drawNucleus(now, dt) {
     const p = clamp01((t - n.start) / flight);       // 0 = not yet launched, 1 = home
     if (p <= 0) continue;
     if (p >= 1) landed++;
+    const rest = rotate(n.home, scene.yaw, scene.pitch, scene.roll);   // home this frame, for pushing and bumping
+    n.hx = rest.x * r;
+    n.hy = rest.y * r;
+    n.hz = rest.z * r;
     const drift = floatOffset(n, now, FLOAT * alive);
     const home = rotate({ x: n.home.x + drift.x, y: n.home.y + drift.y, z: n.home.z + drift.z },
       scene.yaw, scene.pitch, scene.roll);
@@ -781,13 +838,17 @@ function drawNucleus(now, dt) {
   const fill = landed / nucleons.length;
   drawGlow(c.x, c.y, nucleusR * 3.2, (0.1 + 0.16 * fill + 0.35 * swell) * (1 - leaving));
 
+  // Let the cursor push nucleons, let them bump each other, and spring them home; then add
+  // how far each one has been pushed.
+  moveNucleons(items.map((it) => it.n), c, r, dt, complete);
+  for (const it of items) {
+    it.pos = { x: it.pos.x + it.n.ox, y: it.pos.y + it.n.oy, z: it.pos.z + it.n.oz };
+  }
+
   // Draw back to front so nearer nucleons cover farther ones.
   items.sort((a, b) => a.pos.z - b.pos.z);
   for (const it of items) {
     const s = toScreen(it.pos, c);
-    pushAndSpring(it.n, s.x, s.y, pushReach, dt, complete);
-    s.x += it.n.ox;                                    // add how far the cursor has pushed it
-    s.y += it.n.oy;
     const size = r * 1.04 * s.k;
     const color = it.type === "p" ? PROTON : NEUTRON;
     if (it.trailFrom) drawTrail(toScreen(it.trailFrom, c), s, size * 0.9, color.trail, it.alpha);
