@@ -161,7 +161,6 @@
   .tile-a { font-size: 0.72rem; color: var(--ink-dim); justify-self: end; }
   h2 { margin: 0 0 0.35rem; font-weight: 400; font-size: clamp(1.9rem, min(3.6vw, 4.6vh), 2.8rem); line-height: 1.05; text-wrap: balance; }
   .nuclide { margin: 0; font: 400 0.9rem/1.4 var(--font-mono); color: var(--ink-dim); }
-  .age-line { margin: 0.4rem 0 0; font-style: italic; font-size: clamp(1.1rem, 1.8vw, 1.35rem); line-height: 1.45; }
 
   .notes { display: grid; gap: 1.1rem 2rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
   .notes > div { min-width: 0; }
@@ -236,10 +235,9 @@
     <div>
       <h2 id="el-name"></h2>
       <p class="nuclide" id="nuclide"></p>
-      <p class="age-line reveal" id="age-line" style="--i: 1"></p>
     </div>
   </div>
-  <div class="notes reveal" style="--i: 2">
+  <div class="notes reveal" style="--i: 1">
     <div id="essay">
       <h3>In the essays</h3>
       <p id="essay-text"></p>
@@ -251,7 +249,7 @@
       <p class="cite" id="about-cite"></p>
     </div>
   </div>
-  <div class="card-foot reveal" style="--i: 3">
+  <div class="card-foot reveal" style="--i: 2">
     <span class="legend"><span><i class="dot p"></i>proton</span><span><i class="dot n"></i>neutron</span></span>
     <button type="button" id="again">Try another age</button>
   </div>
@@ -905,7 +903,6 @@ function fillCard(z) {
   $("el-name").textContent = name;
   $("nuclide").innerHTML = `${name}-${mass} · <span class="p">${z} ${z === 1 ? "proton" : "protons"}</span>` +
     ` · <span class="n">${neutrons} ${neutrons === 1 ? "neutron" : "neutrons"}</span>`;
-  $("age-line").textContent = `${z} ${z === 1 ? "proton" : "protons"}, one for each year. At ${z}, you could say, “I am ${name.toLowerCase()}.”`;
   const essay = ESSAY[z];
   $("essay").hidden = !essay;
   if (essay) {
