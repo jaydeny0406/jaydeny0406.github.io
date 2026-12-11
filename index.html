@@ -43,7 +43,8 @@
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
   }
-  #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  /* pinch-zoom: a one-finger drag over the sky pushes nucleons instead of panning the page. */
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: pinch-zoom; }
 
   /* ---- Opening title ---- */
   .title {
@@ -420,7 +421,16 @@ const RISE = 2.8;          // glide from where the nucleus forms up to where it 
 const LEAVE = 1.6;         // nucleons drift away when you try another age
 const FOCAL = 1600;        // perspective strength in px (bigger = flatter)
 const FORM_Y = 0.36;       // where the nucleus forms, as a fraction of screen height
+const NUCLEON_SIZE = 0.0416; // nucleon radius, as a fraction of the screen's shorter side
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- Touch and float (once the nucleus is complete) ----------
+const PUSH_REACH = 4;      // how near the cursor must come to push a nucleon, in nucleon radii
+const PUSH = 36000;        // how hard the cursor pushes nucleons away, in px/s²
+const SPRING = 38;         // how hard each nucleon is pulled back to its home
+const DAMPING = 9;         // how fast the bouncing dies down (higher = calmer, lower = bouncier)
+const FLOAT = 0.14;        // how far each nucleon drifts on its own, in nucleon radii
+const FLOAT_IN = 2.5;      // seconds the floating takes to fade in after the nucleus completes
 
 // Canvas colors, matching --proton and --neutron in the CSS.
 const PROTON = { light: "#ffe0cc", mid: "#f26b3d", dark: "#4d1308", trail: "255, 150, 110" };
@@ -568,17 +578,21 @@ function buildNucleus(protons, mass) {
     angle: Math.random() * Math.PI * 2,          // which side of the screen it comes from
     depth: Math.random() * 2 - 1,                // starts nearer to you or farther away
     bend: Math.random() * 2 - 1,                 // how much its path curves
+    phase: Math.random() * Math.PI * 2,          // where it starts in its gentle float
+    drift: 0.5 + Math.random() * 0.5,            // how fast it floats
+    ox: 0, oy: 0,                                // how far the cursor has pushed it, in screen px
+    vx: 0, vy: 0,                                // how fast it is moving from that push, in px/s
   }));
   return { nucleons, flight, done: total, radius: Math.max(...homes.map(length3)) };
 }
 
 // ---------- Scene state ----------
 // idle → assembling → rising → resting → leaving → idle
-const scene = { state: "idle", z: 0, nucleus: null, t0: 0, riseAt: 0, leaveAt: 0, leaveFrom: null, yaw: 0, pitch: 0, spin: 0 };
+const scene = { state: "idle", z: 0, nucleus: null, t0: 0, riseAt: 0, leaveAt: 0, leaveFrom: null, yaw: 0, pitch: 0, roll: 0, spin: 0 };
 
 // On-screen radius of one nucleon. Heavier nuclei use slightly smaller balls so they fit.
 function nucleonPx() {
-  return Math.min(W, H) * 0.032 / (1 + 0.13 * scene.nucleus.radius);
+  return Math.min(W, H) * NUCLEON_SIZE / (1 + 0.13 * scene.nucleus.radius);
 }
 
 function formPoint() {
@@ -601,7 +615,7 @@ function center(now) {
 }
 
 // The spin speed rides two slow waves, so the turning speeds up and eases off and never looks mechanical.
-// The nucleus also tilts back and forth as it turns.
+// The nucleus also tilts back and forth and slowly rocks side to side as it turns.
 function updateSpin(now, dt) {
   if (REDUCED) return;
   const target = scene.state === "assembling" ? 0.35 : 1;
@@ -609,13 +623,55 @@ function updateSpin(now, dt) {
   const speed = 0.24 + 0.14 * Math.sin(now * 0.37) + 0.05 * Math.sin(now * 1.13);
   scene.yaw += dt * speed * scene.spin;
   scene.pitch = 0.38 * Math.sin(scene.yaw * 0.55 + 0.5);
+  scene.roll = 0.16 * Math.sin(now * 0.19 + 0.7);
 }
 
-function rotate(p, yaw, pitch) {
+// Turns a point around the vertical axis (yaw), then tips it toward you (pitch),
+// then rocks it within the screen (roll).
+function rotate(p, yaw, pitch, roll) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const x = p.x * cy + p.z * sy;
   const z = -p.x * sy + p.z * cy;
-  return { x, y: p.y * cp - z * sp, z: p.y * sp + z * cp };
+  const y = p.y * cp - z * sp;
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  return { x: x * cr - y * sr, y: x * sr + y * cr, z: p.y * sp + z * cp };
+}
+
+// A small, slow wander around a nucleon's home, different for every nucleon, in nucleon radii.
+function floatOffset(n, now, amount) {
+  const a = now * n.drift + n.phase;
+  return {
+    x: amount * Math.sin(a),
+    y: amount * Math.sin(a * 1.31 + 2.1),
+    z: amount * Math.sin(a * 0.77 + 4.2),
+  };
+}
+
+// Pushes a nucleon away from the cursor, and springs it back home once the cursor leaves.
+// (x, y) is the nucleon's home on screen; its push offset (ox, oy) is added on top.
+// The step is split into small pieces so a strong push never makes it shake.
+function pushAndSpring(n, x, y, reach, dt, touchable) {
+  const steps = Math.ceil(dt * 120);
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    let ax = -SPRING * n.ox - DAMPING * n.vx;      // spring toward home, with damping
+    let ay = -SPRING * n.oy - DAMPING * n.vy;
+    if (touchable && pointer.active) {
+      const dx = x + n.ox - pointer.x, dy = y + n.oy - pointer.y;
+      const d = Math.hypot(dx, dy);
+      if (d < reach) {
+        // Straight away from the cursor, strongest up close and fading to nothing at `reach`.
+        const strength = PUSH * (1 - d / reach) ** 2;
+        const away = d > 0.5 ? { x: dx / d, y: dy / d } : { x: Math.cos(n.phase), y: Math.sin(n.phase) };
+        ax += away.x * strength;
+        ay += away.y * strength;
+      }
+    }
+    n.vx += ax * h;
+    n.vy += ay * h;
+    n.ox += n.vx * h;
+    n.oy += n.vy * h;
+  }
 }
 
 // Where a nucleon is along its flight, from 0 (far off-screen) to 1 (home).
@@ -661,14 +717,24 @@ function drawTrail(from, to, width, rgb, alpha) {
   ctx.globalCompositeOperation = "source-over";
 }
 
-function drawNucleus(now) {
+function drawNucleus(now, dt) {
   const { nucleons, flight, done, radius } = scene.nucleus;
   const t = now - scene.t0;
-  const c = center(now);
-  const r = nucleonPx() * c.scale;                    // nucleon radius on screen
+  const leaving = scene.state === "leaving" ? easeInCubic(clamp01((now - scene.leaveAt) / LEAVE)) : 0;
+  const complete = t >= done && !leaving;               // every nucleon has landed: the cursor can push them
+  const alive = REDUCED ? 0 : easeInOutSine(clamp01((t - done) / FLOAT_IN));   // fades the floating in
+
+  // The whole nucleus bobs gently, a little more up and down than side to side.
+  const base = center(now);
+  const r = nucleonPx() * base.scale;                  // nucleon radius on screen
+  const c = {
+    x: base.x + alive * r * 0.25 * Math.sin(now * 0.31),
+    y: base.y + alive * r * 0.45 * Math.sin(now * 0.53 + 1),
+    scale: base.scale,
+  };
   const nucleusR = (radius + 1) * r;                   // whole nucleus radius on screen
   const reach = Math.hypot(W, H) * 0.85;               // flights start this far away
-  const leaving = scene.state === "leaving" ? easeInCubic(clamp01((now - scene.leaveAt) / LEAVE)) : 0;
+  const pushReach = Math.max(PUSH_REACH * r, 60);      // cursor push radius on screen, at least 60 px
   const items = [];
   let landed = 0;
 
@@ -676,9 +742,11 @@ function drawNucleus(now) {
     const p = clamp01((t - n.start) / flight);       // 0 = not yet launched, 1 = home
     if (p <= 0) continue;
     if (p >= 1) landed++;
-    const home = rotate(n.home, scene.yaw, scene.pitch);
+    const drift = floatOffset(n, now, FLOAT * alive);
+    const home = rotate({ x: n.home.x + drift.x, y: n.home.y + drift.y, z: n.home.z + drift.z },
+      scene.yaw, scene.pitch, scene.roll);
     const target = { x: home.x * r, y: home.y * r, z: home.z * r };
-    const item = { type: n.type, alpha: 1, glint: 0, trailFrom: null };
+    const item = { n, type: n.type, alpha: 1, glint: 0, trailFrom: null };
 
     if (REDUCED) {
       item.pos = target;
@@ -709,6 +777,9 @@ function drawNucleus(now) {
   items.sort((a, b) => a.pos.z - b.pos.z);
   for (const it of items) {
     const s = toScreen(it.pos, c);
+    pushAndSpring(it.n, s.x, s.y, pushReach, dt, complete);
+    s.x += it.n.ox;                                    // add how far the cursor has pushed it
+    s.y += it.n.oy;
     const size = r * 1.04 * s.k;
     const color = it.type === "p" ? PROTON : NEUTRON;
     if (it.trailFrom) drawTrail(toScreen(it.trailFrom, c), s, size * 0.9, color.trail, it.alpha);
@@ -871,6 +942,25 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") tryAnother();
 });
 
+// Where the cursor (or a finger) is. Nucleons near it get pushed away.
+const pointer = { x: 0, y: 0, active: false };
+function movePointer(event) {
+  pointer.x = event.clientX;
+  pointer.y = event.clientY;
+  pointer.active = true;
+}
+function dropPointer() {
+  pointer.active = false;
+}
+window.addEventListener("pointermove", movePointer);
+window.addEventListener("pointerdown", movePointer);
+window.addEventListener("pointerup", (event) => {
+  if (event.pointerType !== "mouse") dropPointer();   // a lifted finger stops pushing
+});
+window.addEventListener("pointercancel", dropPointer);
+document.documentElement.addEventListener("pointerleave", dropPointer);   // cursor left the window
+window.addEventListener("blur", dropPointer);
+
 // ---------- Main loop ----------
 let last = clock();
 function frame() {
@@ -880,7 +970,7 @@ function frame() {
   update(now, dt);
   ctx.clearRect(0, 0, W, H);
   drawStars(now);
-  if (scene.nucleus) drawNucleus(now);
+  if (scene.nucleus) drawNucleus(now, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
